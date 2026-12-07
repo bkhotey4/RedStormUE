@@ -5,6 +5,7 @@
 #include "RSMap.h"
 #include "RSAudio.h"
 #include "RSCameraPawn.h"
+#include "Camera/PlayerCameraManager.h"
 #include "RSPlayerController.h"
 #include "RSHUD.h"
 #include "RSSaveLoad.h"
@@ -266,6 +267,7 @@ void ARSGameMode::AutoShot(const FString& Name)
 	const FString P = FPaths::ProjectSavedDir() / TEXT("AutoTest") / (Name + TEXT(".png"));
 	FScreenshotRequest::RequestScreenshot(P, true, false);
 	UE_LOG(LogRS, Display, TEXT("AUTOTEST shot %s state=%d"), *Name, (int32)State);
+	{ ARSCameraPawn* C = GetCam(); APlayerController* PC = GetWorld()->GetFirstPlayerController(); const FVector F = C ? C->GetFocusWorld() : FVector::ZeroVector; const FVector V = (PC && PC->PlayerCameraManager) ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector; UE_LOG(LogRS, Display, TEXT("AUTOTEST cam=%d focus=%s view=%s target=%s"), C ? 1 : 0, *F.ToString(), *V.ToString(), (PC && PC->GetViewTarget()) ? *PC->GetViewTarget()->GetName() : TEXT("none")); }
 }
 
 void ARSGameMode::AutoStats(const TCHAR* Tag)

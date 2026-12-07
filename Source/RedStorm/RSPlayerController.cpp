@@ -47,7 +47,8 @@ void ARSPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 	float MX = 0.f, MY = 0.f;
-	if (GetMousePosition(MX, MY)) Mouse = FVector2D(MX, MY);
+	bMouseInViewport = GetMousePosition(MX, MY);
+	if (bMouseInViewport) Mouse = FVector2D(MX, MY);
 	bLeftClick = WasInputKeyJustPressed(EKeys::LeftMouseButton);
 	bLeftRelease = WasInputKeyJustReleased(EKeys::LeftMouseButton);
 	bRightClick = WasInputKeyJustPressed(EKeys::RightMouseButton);
@@ -134,7 +135,9 @@ void ARSPlayerController::GameInput(ARSGame* Game, float Dt)
 		FVector2D VS(1920, 1080);
 		if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(VS);
 		const bool bFocused = FSlateApplication::IsInitialized() && FSlateApplication::Get().GetActiveTopLevelWindow().IsValid();
-		if (FRSUserSettings::Get().bEdgeScroll && !bPanning && bFocused && Mouse.X >= 0.f && Mouse.Y >= 0.f)
+		const ARSGameMode* GMode = GM();
+		const bool bScripted = GMode && (GMode->bAutoTest || GMode->bGallery);
+		if (FRSUserSettings::Get().bEdgeScroll && !bPanning && bFocused && bMouseInViewport && !bScripted && Mouse.X >= 0.f && Mouse.Y >= 0.f && Mouse.X < VS.X && Mouse.Y < VS.Y)
 		{
 			const float M = 6.f;
 			if (Mouse.X <= M) V.X -= 1.f;

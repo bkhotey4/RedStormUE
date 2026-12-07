@@ -5,7 +5,7 @@ powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='Un
 timeout /t 3 >nul
 subst R: /D >nul 2>nul
 subst R: "%~dp0.."
-set UE=C:\Program Files\Epic Games\UE_5.4
+call "%~dp0Tools\find_ue.bat" || exit /b 1
 if not exist R:\RedStormUE\Temp mkdir R:\RedStormUE\Temp
 set TMP=R:\RedStormUE\Temp
 set TEMP=R:\RedStormUE\Temp

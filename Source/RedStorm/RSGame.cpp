@@ -2247,13 +2247,13 @@ void ARSGame::UpdateWrecks(float Dt)
 }
 
 // ───────────────────────── 電影鏡頭 ─────────────────────────
-void ARSGame::AddHot(const FVector2D& P, float W, const FString& Label)
+void ARSGame::AddHot(const FVector2D& P, float Weight, const FString& Label)
 {
 	// 合併附近的事件，避免陣列暴增
 	for (FRSHot& H2 : Hot)
 		if (H2.T < 2.f && FVector2D::DistSquared(H2.P, P) < 2.25f)
 		{
-			H2.W += W;
+			H2.W += Weight;
 			H2.T = 0.f;
 			if (!Label.IsEmpty()) H2.Label = Label;
 			return;
@@ -2261,7 +2261,7 @@ void ARSGame::AddHot(const FVector2D& P, float W, const FString& Label)
 	if (Hot.Num() > 200) Hot.RemoveAt(0);
 	FRSHot N;
 	N.P = P;
-	N.W = W;
+	N.W = Weight;
 	N.Label = Label;
 	Hot.Add(N);
 }
