@@ -50,7 +50,7 @@ static UFont* MakeRuntimeFont(UObject* Outer, const TArray<FString>& Candidates)
 		FTypefaceEntry Entry;
 		Entry.Name = TEXT("Regular");
 		Entry.Font = FFontData(P, EFontHinting::Default, EFontLoadingPolicy::LazyLoad, 0);
-		F->CompositeFont.DefaultTypeface.Fonts.Add(Entry);
+		F->GetMutableInternalCompositeFont().DefaultTypeface.Fonts.Add(Entry);
 		UE_LOG(LogRS, Log, TEXT("UI font: %s"), *P);
 		return F;
 	}

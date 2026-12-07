@@ -233,7 +233,7 @@ public:
 	float CineShotT = 0.f, CineSaveZoom = 1.1f;
 	FVector2D CineTarget = FVector2D::ZeroVector, CineFocus = FVector2D::ZeroVector;
 	FString CineLabel;
-	void AddHot(const FVector2D& P, float W, const FString& Label = FString());
+	void AddHot(const FVector2D& P, float Weight, const FString& Label = FString());
 	void ToggleCinema();
 	void UpdateCinema(float RealDt);
 	struct FRSWreck { TWeakObjectPtr<ARSUnit> U; float T = 0.f; float SmokeT = 0.f; };

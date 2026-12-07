@@ -48,7 +48,7 @@ namespace
 		{
 			for (const auto& Pair : (*Sub)->Values)
 			{
-				Out.Add(Pair.Key, (float)Pair.Value->AsNumber());
+				Out.Add(FString(*Pair.Key), (float)Pair.Value->AsNumber());
 			}
 		}
 		return Out;
@@ -178,7 +178,7 @@ bool FRSDefs::Load()
 			F.Name = Str(O, TEXT("name"));
 			F.Infantry = Str(O, TEXT("infantry"));
 			F.Color = Col(O->TryGetField(TEXT("color")));
-			Factions.Add(P.Key, F);
+			Factions.Add(FString(*P.Key), F);
 		}
 	}
 	if (D->TryGetObjectField(TEXT("WARHEADS"), Sub))
@@ -186,8 +186,8 @@ bool FRSDefs::Load()
 		for (const auto& P : (*Sub)->Values)
 		{
 			TMap<FString, float> M;
-			for (const auto& Q : P.Value->AsObject()->Values) M.Add(Q.Key, (float)Q.Value->AsNumber());
-			Warheads.Add(P.Key, M);
+			for (const auto& Q : P.Value->AsObject()->Values) M.Add(FString(*Q.Key), (float)Q.Value->AsNumber());
+			Warheads.Add(FString(*P.Key), M);
 		}
 	}
 	if (D->TryGetObjectField(TEXT("WEAPONS"), Sub))
@@ -210,7 +210,7 @@ bool FRSDefs::Load()
 			W.bPower = Bool(O, TEXT("power"));
 			W.Burst = (int32)Num(O, TEXT("burst"));
 			W.Ammo = (int32)Num(O, TEXT("ammo"));
-			Weapons.Add(P.Key, W);
+			Weapons.Add(FString(*P.Key), W);
 		}
 	}
 	if (D->TryGetObjectField(TEXT("UNITS"), Sub))
@@ -218,8 +218,8 @@ bool FRSDefs::Load()
 		for (const auto& P : (*Sub)->Values)
 		{
 			FRSDef Def;
-			ParseDef(P.Key, P.Value->AsObject(), true, Def);
-			Units.Add(P.Key, Def);
+			ParseDef(FString(*P.Key), P.Value->AsObject(), true, Def);
+			Units.Add(FString(*P.Key), Def);
 		}
 	}
 	if (D->TryGetObjectField(TEXT("BUILDINGS"), Sub))
@@ -227,8 +227,8 @@ bool FRSDefs::Load()
 		for (const auto& P : (*Sub)->Values)
 		{
 			FRSDef Def;
-			ParseDef(P.Key, P.Value->AsObject(), false, Def);
-			Buildings.Add(P.Key, Def);
+			ParseDef(FString(*P.Key), P.Value->AsObject(), false, Def);
+			Buildings.Add(FString(*P.Key), Def);
 		}
 	}
 	if (D->TryGetObjectField(TEXT("BUILD_ORDER"), Sub))
@@ -237,7 +237,7 @@ bool FRSDefs::Load()
 		{
 			TArray<FString> L;
 			for (const TSharedPtr<FJsonValue>& V : P.Value->AsArray()) L.Add(V->AsString());
-			BuildOrder.Add(P.Key, L);
+			BuildOrder.Add(FString(*P.Key), L);
 		}
 	}
 	if (D->TryGetObjectField(TEXT("SUPER"), Sub))
@@ -252,7 +252,7 @@ bool FRSDefs::Load()
 			S.Target = Str(O, TEXT("target"), TEXT("area"));
 			S.Radius = (float)Num(O, TEXT("radius"));
 			S.Desc = Str(O, TEXT("desc"));
-			Supers.Add(P.Key, S);
+			Supers.Add(FString(*P.Key), S);
 		}
 	}
 	PowerOrder = StrArray(D, TEXT("POWER_ORDER"));
@@ -278,7 +278,7 @@ bool FRSDefs::Load()
 			C.Speed = FloatMap(O, TEXT("speed"));
 			C.Charge = FloatMap(O, TEXT("charge"));
 			C.DmgVsShip = (float)Num(O, TEXT("dmg_vs_ship"), 1.0);
-			Countries.Add(P.Key, C);
+			Countries.Add(FString(*P.Key), C);
 		}
 	}
 	CountryOrder = StrArray(D, TEXT("COUNTRY_ORDER"));
@@ -320,7 +320,7 @@ bool FRSDefs::Load()
 						}
 					}
 				}
-				Themes.Add(P.Key, T);
+				Themes.Add(FString(*P.Key), T);
 			}
 		}
 	}

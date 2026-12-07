@@ -290,7 +290,7 @@ namespace RSSave
 				P->Powers.Reset();
 				const TSharedPtr<FJsonObject>* Pw = nullptr;
 				if (Q->TryGetObjectField(TEXT("powers"), Pw))
-					for (const auto& K : (*Pw)->Values) P->Powers.Add(K.Key, (float)K.Value->AsNumber());
+					for (const auto& K : (*Pw)->Values) P->Powers.Add(FString(*K.Key), (float)K.Value->AsNumber());
 				const TSharedPtr<FJsonObject>* St = nullptr;
 				if (Q->TryGetObjectField(TEXT("stats"), St))
 				{
@@ -322,7 +322,7 @@ namespace RSSave
 				{
 					for (const auto& K : (*Qs)->Values)
 					{
-						TArray<FRSQueueItem>& Arr = P->Queues.FindOrAdd(K.Key);
+						TArray<FRSQueueItem>& Arr = P->Queues.FindOrAdd(FString(*K.Key));
 						for (const TSharedPtr<FJsonValue>& V : K.Value->AsArray())
 						{
 							const TSharedPtr<FJsonObject> IO = V->AsObject();

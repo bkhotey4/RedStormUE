@@ -20,7 +20,8 @@ public:
 	virtual void PlayerTick(float DeltaTime) override;
 
 	// 本影格的滑鼠狀態（HUD 讀取）
-	FVector2D Mouse = FVector2D::ZeroVector;
+	FVector2D Mouse = FVector2D(-1.f, -1.f);
+	bool bMouseInViewport = false;  // 這一幀滑鼠是否真的在遊戲視窗內（不在時不做邊緣捲動）
 	bool bLeftClick = false, bLeftRelease = false, bRightClick = false, bLeftDown = false;
 	float Wheel = 0.f;
 	bool bShift = false, bCtrl = false;

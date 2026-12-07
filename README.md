@@ -1,12 +1,12 @@
-# 紅色風暴 Red Storm — Unreal Engine 5.4 版
+# 紅色風暴 Red Storm — Unreal Engine 5 版
 
-《紅色風暴》的 3D 重製版（UE 5.4 C++）。所有模型、地表貼圖、介面都由程式產生，全部原創。
+《紅色風暴》的 3D 重製版（UE 5.8 C++）。所有模型、地表貼圖、介面都由程式產生，全部原創。
 
-網頁遊玩版（Godot）：https://bkhotey4.github.io/red-storm/
+網頁遊玩版（Godot）：https://taiwan-indie-lab.github.io/red-storm/
 
 ## 編譯與執行（Windows）
 
-1. 安裝 Unreal Engine 5.4 與 Visual Studio 2022（C++ 遊戲開發工作負載）
+1. 安裝 Unreal Engine 5.8（bat 會自動找 `C:\Program Files\Epic Games` 下最新的 UE_5.x）與 Visual Studio 2022（C++ 遊戲開發工作負載）
 2. 雙擊 `編譯_RedStorm_UE.bat`
 3. 雙擊 `直接遊玩_RedStorm.bat`（第一次會自動建立地表材質）
 

@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-set UE=C:\Program Files\Epic Games\UE_5.4
+call "%~dp0Tools\find_ue.bat" || (pause & exit /b 1)
 rem 專案路徑含中文（使用者名稱）會讓 MSVC 失敗，所以先對應到純英文磁碟機 R:
 subst R: /D >nul 2>nul
 subst R: "%~dp0.."

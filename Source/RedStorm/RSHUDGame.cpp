@@ -141,7 +141,7 @@ void ARSHUD::DrawGroundQuad(ARSGame* G, const FVector2D& A, const FVector2D& B, 
 void ARSHUD::DrawGroundCircle(ARSGame* G, const FVector2D& C, float R, const FLinearColor& Col, float Th)
 {
 	const int32 Seg = 40;
-	FVector2D Prev;
+	FVector2D Prev = FVector2D::ZeroVector;
 	bool bPrev = false;
 	for (int32 I = 0; I <= Seg; ++I)
 	{

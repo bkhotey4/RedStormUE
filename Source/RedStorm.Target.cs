@@ -6,7 +6,7 @@ public class RedStormTarget : TargetRules
 	public RedStormTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Game;
-		DefaultBuildSettings = BuildSettingsVersion.V5;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		ExtraModuleNames.Add("RedStorm");
 		// UE 5.4 + MSVC 14.40 以上：引擎標頭的 __has_feature 會觸發 C4668/C4067
