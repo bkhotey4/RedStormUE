@@ -1,4 +1,4 @@
-﻿# 紅色風暴 Red Storm — Unreal Engine 5.4 版
+# 紅色風暴 Red Storm — Unreal Engine 5.4 版
 
 《紅色風暴》的 3D 重製版（UE 5.4 C++）。所有模型、地表貼圖、介面都由程式產生，全部原創。
 
