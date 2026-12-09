@@ -10,3 +10,4 @@ build_log.txt
 *.opensdf
 *.sdf
 *.suo
+Packaged/

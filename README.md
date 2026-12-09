@@ -2,6 +2,8 @@
 
 《紅色風暴》的 3D 重製版（UE 5.8 C++）。所有模型、地表貼圖、介面都由程式產生，全部原創。
 
+**Windows 版下載**：https://github.com/bkhotey4/RedStormUE/releases/latest（解壓縮後執行 `RedStorm.exe`）
+
 網頁遊玩版（Godot）：https://taiwan-indie-lab.github.io/red-storm/
 
 ## 編譯與執行（Windows）
