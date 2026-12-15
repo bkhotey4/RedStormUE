@@ -2114,10 +2114,18 @@ void ARSGame::UpdateEnvironment(float Dt, float VDt)
 	NightLightT -= FMath::Max(VDt, 0.016f);
 	if (NightLightT <= 0.f)
 	{
-		NightLightT = 0.5f;
+		// 白天整盞關掉；夜晚只開鏡頭附近的燈（遠處建築在畫面外，燈光只會白白佔用光源剔除與著色）
+		NightLightT = 0.25f;
+		const bool bNight = Darkness > 0.02f;
+		const FVector Focus = Cam ? Cam->GetFocusWorld() : FVector::ZeroVector;
+		const float Reach = Cam ? 3600.f / FMath::Clamp(Cam->Zoom, 0.4f, 2.5f) * 1.6f + 800.f : 1e9f;
 		for (ARSBuilding* B : Buildings)
-			if (B && !B->bDead && B->NightLight)
-				B->NightLight->SetIntensity(B->bShown ? Darkness * 14.f : 0.f);
+		{
+			if (!B || B->bDead || !B->NightLight) continue;
+			const bool bOn = bNight && B->bShown && FVector::DistXY(B->GetActorLocation(), Focus) < Reach;
+			if (bOn) B->NightLight->SetIntensity(Darkness * 14.f);
+			if (B->NightLight->IsVisible() != bOn) B->NightLight->SetVisibility(bOn);
+		}
 	}
 	// 降水粒子
 	if (PrecipISM)
