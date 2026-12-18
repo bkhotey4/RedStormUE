@@ -650,8 +650,8 @@ bool ARSUnit::HasCoverAt(const FVector2D& At, const FVector2D& From) const
 			if (!IsCoverCell(X, Y)) continue;
 			const FVector2D Q(FMath::Clamp(At.X, float(X), float(X + 1)), FMath::Clamp(At.Y, float(Y), float(Y + 1)));
 			if (FVector2D::Distance(Q, At) > 0.75f) continue;
-			const FVector2D Cd = (FVector2D(X + 0.5f, Y + 0.5f) - At).GetSafeNormal();
-			if (FVector2D::DotProduct(Cd, Dir) > 0.3f) return true;
+			const FVector2D CDir = (FVector2D(X + 0.5f, Y + 0.5f) - At).GetSafeNormal();
+			if (FVector2D::DotProduct(CDir, Dir) > 0.3f) return true;
 		}
 	return false;
 }
@@ -685,9 +685,9 @@ bool ARSUnit::SeekCover(const ARSEntity* Threat)
 				for (int32 DX = -1; DX <= 1; ++DX)
 				{
 					if ((DX == 0 && DY == 0) || !IsCoverCell(X + DX, Y + DY)) continue;
-					const FVector2D Cd = FVector2D(DX, DY).GetSafeNormal();
-					if (FVector2D::DotProduct(Cd, Dir) < 0.45f) continue;
-					const FVector2D Spot = C + Cd * 0.2f;
+					const FVector2D CDir = FVector2D(DX, DY).GetSafeNormal();
+					if (FVector2D::DotProduct(CDir, Dir) < 0.45f) continue;
+					const FVector2D Spot = C + CDir * 0.2f;
 					const float TD = Threat->DistTo(Spot);
 					if (TD > Keep || TD < 1.5f) continue;
 					const float D = FVector2D::Distance(Pos, Spot);
