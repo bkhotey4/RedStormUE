@@ -64,6 +64,12 @@ public:
 	bool bSwarm = false;
 	bool bApproach = false;
 	int32 RevealKey = -1;
+	// 自主行為（掩體、散開、撤退、呼叫支援）
+	FString ResumeOrder;          // 找掩體 / 散開結束後要回到的指令
+	float NextCoverT = 0.f, NextDodgeT = 0.f, NextRetreatT = 0.f, NextCallT = 0.f;
+	float CoverChkT = 0.f;
+	bool bInCover = false;        // 交戰中且躲在面向目標的掩體後（蹲下）
+	float CrouchA = 0.f;
 
 	void Setup(ARSGame* G, URSPlayer* P, const FString& Id, const FVector2D& At);
 	virtual bool IsAir() const override { return UKind == TEXT("air"); }
@@ -85,6 +91,9 @@ public:
 	void CmdDeploy();
 	bool CanHit(const FRSWeapon* W, const ARSEntity* T) const;
 	virtual void OnAttacked(ARSEntity* Attacker) override;
+	virtual float IncomingMult(const ARSEntity* Attacker) const override;
+	bool HasCoverAt(const FVector2D& At, const FVector2D& From) const;
+	void Scatter(const FVector2D& From);
 	virtual FVector Center3D() const override;
 	float CruiseAlt() const;
 
@@ -106,6 +115,11 @@ private:
 	void Separate(float Dt);
 	void UpdateHarvester(float Dt);
 	ARSEntity* DroneTarget();
+	bool IsCoverCell(int32 X, int32 Y) const;
+	bool SeekCover(const ARSEntity* Threat);
+	bool TryRetreat(const ARSEntity* Threat);
+	void CallForHelp(ARSEntity* Attacker);
+	void ResumeAfterManeuver();
 	void UpdateAir(float Dt);
 	bool FlyTo(float Dt, const FVector2D& P, float Tol);
 };

@@ -60,6 +60,7 @@ void ARSEntity::ApplyDamage(float Amount, ARSEntity* Attacker, const FString& Wh
 	{
 		if (const FRSCountry* C = D.GetCountry(Attacker->Player->Country)) Dd *= C->DmgVsShip;
 	}
+	if (Attacker && IsValid(Attacker) && !Game->IsAreaDamage()) Dd *= IncomingMult(Attacker);
 	if (Dd <= 0.f) return;
 	Hp -= Dd;
 	LastHit = Game->Time;

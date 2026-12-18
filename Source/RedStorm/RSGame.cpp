@@ -771,6 +771,7 @@ void ARSGame::DamageArea(const FVector2D& P, float R, float Dmg, const FString& 
 	URSPlayer* Own = InOwner;
 	if (!Own && Att && IsValid(Att)) Own = Att->Player;
 	ARSEntity* A = (Att && IsValid(Att) && !Att->bDead) ? Att : nullptr;
+	AreaDamageDepth++;
 	for (ARSUnit* U : TArray<ARSUnit*>(Units))
 	{
 		if (!U || U->bDead) continue;
@@ -792,6 +793,17 @@ void ARSGame::DamageArea(const FVector2D& P, float R, float Dmg, const FString& 
 		{
 			const float F = 1.f - 0.5f * FMath::Clamp(Dd / FMath::Max(R, 0.01f), 0.f, 1.f);
 			B->ApplyDamage(Dmg * F, A, Wh);
+		}
+	}
+	AreaDamageDepth--;
+	// 自主行為：炮彈、炸彈落地後，附近的步兵散開，避免下一發又炸到一整群
+	if (R >= 1.f)
+	{
+		for (ARSUnit* U : Units)
+		{
+			if (!U || U->bDead || U->UKind != TEXT("inf")) continue;
+			if (!bFriendly && Own && U->Player == Own) continue;
+			if (FVector2D::Distance(U->Pos, P) <= R + 1.5f) U->Scatter(P);
 		}
 	}
 }
