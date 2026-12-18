@@ -489,6 +489,18 @@ void URSAI::ManageArmy()
 	if (RetargetT <= 0.f)
 	{
 		RetargetT = 4.f;
+		// 普通以上難度：重傷的車輛撤回集結點，不再送死（之後會跟著下一波再出擊）
+		if (Diff >= 1)
+		{
+			const FVector2D RP = RallyPos();
+			AttackGroup.RemoveAll([&RP](const TWeakObjectPtr<ARSUnit>& W)
+			{
+				ARSUnit* U = W.Get();
+				if (!U || U->UKind != TEXT("veh") || U->Hp >= U->MaxHp * 0.3f) return false;
+				U->CmdMove(RP + FVector2D(RS::Rand(-2.f, 2.f), RS::Rand(-2.f, 2.f)), false);
+				return true;
+			});
+		}
 		for (const TWeakObjectPtr<ARSUnit>& W : AttackGroup)
 		{
 			ARSUnit* U = W.Get();
@@ -608,11 +620,27 @@ void URSAI::LaunchAttack(const TArray<ARSUnit*>& Home)
 	if (!T) return;
 	Wave++;
 	AttackGroup.Reset();
+	// 普通以上難度：地面部隊以最慢單位的速度一起推進，避免快車先到先被各個擊破
+	float MinSpd = 0.f;
+	FVector2D Cen = FVector2D::ZeroVector;
+	int32 NG = 0;
+	for (ARSUnit* U : Home)
+	{
+		if (U->UKind == TEXT("air")) continue;
+		MinSpd = NG == 0 ? U->Speed : FMath::Min(MinSpd, U->Speed);
+		Cen += U->Pos;
+		NG++;
+	}
+	if (NG > 0) Cen /= NG;
 	for (ARSUnit* U : Home)
 	{
 		AttackGroup.Add(U);
 		if (U->UKind == TEXT("air")) U->CmdAttack(T);
-		else U->CmdMove(T->Pos + FVector2D(RS::Rand(-1.5f, 1.5f), RS::Rand(-1.5f, 1.5f)), true);
+		else
+		{
+			U->CmdMove(T->Pos + FVector2D(RS::Rand(-1.5f, 1.5f), RS::Rand(-1.5f, 1.5f)), true);
+			if (Diff >= 1 && NG >= 3 && MinSpd > 0.f && FVector2D::Distance(U->Pos, Cen) < 8.f) U->FormSpeed = MinSpd;
+		}
 	}
 	static const float Gap[3] = { 260.f, 170.f, 120.f };
 	static const int32 Inc[3] = { 1, 2, 3 };

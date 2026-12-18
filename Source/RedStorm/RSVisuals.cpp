@@ -1130,10 +1130,66 @@ namespace RSV
 		B.Camo = Base; B.CamoDark = Dk; B.CamoLight = Lt;
 	}
 
+	// 部件尺寸（uu）：沿父鏈累乘相對縮放到 Body 為止，不受建造動畫（Body Z 縮放）影響
+	static float PartSize(const UStaticMeshComponent* C, const USceneComponent* Body)
+	{
+		FVector Sc = FVector::OneVector;
+		for (const USceneComponent* X = C; X && X != Body; X = X->GetAttachParent()) Sc *= X->GetRelativeScale3D();
+		const UStaticMesh* M = C->GetStaticMesh();
+		const FVector Ext = M ? M->GetBounds().BoxExtent * 2.f : FVector(100.f);
+		return (Ext * Sc.GetAbs()).GetMax();
+	}
+
+	// 效能整理：程序化外觀由數十個小幾何體組成。極小零件的陰影在任何鏡頭距離都只有一兩個像素，
+	// 卻要在每個陰影串流裡各畫一次；拉到最遠時更是小於一個像素。因此：
+	//   < 14uu：不投影、不參與距離場 / 遮擋
+	//   <  6uu：鏡頭超過 4200uu 時不繪製（最遠鏡頭約 6500uu，此時 6uu 小於 1 像素）
+	static void OptimizeParts(ARSEntity* E)
+	{
+		if (!E || !E->Body) return;
+		TArray<UStaticMeshComponent*> Parts;
+		E->GetComponents<UStaticMeshComponent>(Parts);
+		int32 NoShadow = 0, Culled = 0;
+		for (UStaticMeshComponent* C : Parts)
+		{
+			if (!C) continue;
+			C->bReceivesDecals = false;
+			C->SetCanEverAffectNavigation(false);
+			const float Sz = PartSize(C, E->Body.Get());
+			if (Sz < 14.f)
+			{
+				if (C->CastShadow) ++NoShadow;
+				C->SetCastShadow(false);
+				C->bAffectDistanceFieldLighting = false;
+				C->bUseAsOccluder = false;
+			}
+			if (Sz < 6.f)
+			{
+				C->SetCullDistance(4200.f);
+				++Culled;
+			}
+			C->MarkRenderStateDirty();
+		}
+		static TSet<FString> Logged;
+		if (!Logged.Contains(E->TypeId))
+		{
+			Logged.Add(E->TypeId);
+			UE_LOG(LogTemp, Log, TEXT("RSV parts %s: %d meshes, %d small (no shadow), %d tiny (distance culled)"), *E->TypeId, Parts.Num(), NoShadow, Culled);
+		}
+	}
+
+	static void BuildEntityInner(FB& B, ARSEntity* E);
+
 	void BuildEntity(ARSEntity* E)
 	{
 		if (!E || !E->Def) return;
 		FB B;
+		BuildEntityInner(B, E);
+		OptimizeParts(E);
+	}
+
+	static void BuildEntityInner(FB& B, ARSEntity* E)
+	{
 		B.E = E;
 		B.Team = E->TC();
 		ApplyPalette(B, E);
