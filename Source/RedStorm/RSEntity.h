@@ -60,6 +60,8 @@ public:
 	void AddKill();
 	void ApplyDamage(float Amount, ARSEntity* Attacker, const FString& Wh);
 	virtual void OnAttacked(ARSEntity* Attacker) {}
+	// 受到直射武器攻擊時的傷害倍率（掩體等，範圍傷害不適用）
+	virtual float IncomingMult(const ARSEntity* Attacker) const { return 1.f; }
 	void Heal(float Amount) { Hp = FMath::Min(MaxHp, Hp + Amount); }
 	virtual void Die();
 	virtual float GroundZ() const;

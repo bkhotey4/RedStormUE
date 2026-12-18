@@ -149,6 +149,8 @@ public:
 	void Neighbors(const FVector2D& P, TArray<ARSUnit*>& Out) const;
 	ARSEntity* FindTarget(const ARSEntity* Ent, const FRSWeapon& Wp, float Rng, bool bPreferUnits = false, bool bAirOnly = false) const;
 	void DamageArea(const FVector2D& P, float R, float Dmg, const FString& Wh, ARSEntity* Att, ARSEntity* Primary = nullptr, URSPlayer* InOwner = nullptr, bool bFriendly = false);
+	bool IsAreaDamage() const { return AreaDamageDepth > 0; }   // 目前正在結算範圍傷害（炮彈、炸彈）
+	int32 AreaDamageDepth = 0;
 
 	// 事件
 	void OnEntityDied(ARSEntity* E);

@@ -115,6 +115,16 @@ void ARSUnit::Update(float Dt)
 			if (RSAlive(T)) FireWeapon(Weapon, T);
 		}
 	}
+	if (UKind == TEXT("inf"))
+	{
+		CoverChkT -= Dt;
+		if (CoverChkT <= 0.f)
+		{
+			CoverChkT = 0.25f;
+			const ARSEntity* T = Target.Get();
+			bInCover = !bMoving && RSAlive(T) && IsEnemy(T) && !T->IsAir() && HasCoverAt(Pos, T->Pos);
+		}
+	}
 	if (UKind == TEXT("air"))
 	{
 		UpdateAir(Dt);
@@ -391,6 +401,19 @@ void ARSUnit::UpdateGround(float Dt)
 		Game->TryDeploy(this);
 		if (!bDead) Order = TEXT("idle");
 	}
+	else if (Order == TEXT("tocover") || Order == TEXT("dodge"))
+	{
+		if (Follow(Dt)) ResumeAfterManeuver();
+	}
+	else if (Order == TEXT("retreat"))
+	{
+		if (Follow(Dt))
+		{
+			Order = TEXT("idle");
+			HomePos = Pos;
+			ScanT = 1.f;
+		}
+	}
 	if (!bDead) Separate(Dt);
 }
 
@@ -590,7 +613,233 @@ void ARSUnit::OnAttacked(ARSEntity* Attacker)
 			HomePos = Pos;
 		}
 	}
+	// 自主行為：重傷撤退；否則步兵就近找掩體；並呼叫附近閒置的友軍一起還擊
+	if (!TryRetreat(Attacker) && !Game->IsAreaDamage()) SeekCover(Attacker);
+	CallForHelp(Attacker);
 	Game->NotifyAttack(this, Attacker);
+}
+
+// ───────────────────────── 自主行為 ─────────────────────────
+// 可當掩體的格子：樹、岩石、懸崖，以及自己或盟友的建築與圍牆
+// （敵方 / 中立建築不算：躲在後面反而會擋住自己的子彈）
+bool ARSUnit::IsCoverCell(int32 X, int32 Y) const
+{
+	const FRSMap& M = *Game->Map;
+	if (!M.Inb(X, Y) || M.IsWater(X, Y)) return false;
+	if (const ARSBuilding* B = Game->BldAt(X, Y))
+	{
+		if (B->bDead || !B->Player) return false;
+		return B->Player == Player || (!B->Player->bNeutral && !Player->IsEnemyOf(B->Player));
+	}
+	return !M.Passable(X, Y);
+}
+
+// 站在 At，有沒有一格掩體擋在 From 方向
+bool ARSUnit::HasCoverAt(const FVector2D& At, const FVector2D& From) const
+{
+	const FVector2D ToF = From - At;
+	const float Df = ToF.Size();
+	if (Df < 1.2f) return false;   // 貼臉時掩體沒用
+	const FVector2D Dir = ToF / Df;
+	const int32 CX = FMath::FloorToInt(At.X), CY = FMath::FloorToInt(At.Y);
+	for (int32 DY = -1; DY <= 1; ++DY)
+		for (int32 DX = -1; DX <= 1; ++DX)
+		{
+			if (DX == 0 && DY == 0) continue;
+			const int32 X = CX + DX, Y = CY + DY;
+			if (!IsCoverCell(X, Y)) continue;
+			const FVector2D Q(FMath::Clamp(At.X, float(X), float(X + 1)), FMath::Clamp(At.Y, float(Y), float(Y + 1)));
+			if (FVector2D::Distance(Q, At) > 0.75f) continue;
+			const FVector2D Cd = (FVector2D(X + 0.5f, Y + 0.5f) - At).GetSafeNormal();
+			if (FVector2D::DotProduct(Cd, Dir) > 0.3f) return true;
+		}
+	return false;
+}
+
+// 躲在掩體後的步兵，被直射武器（子彈、砲彈、飛彈）打到的傷害減少 40%；炮擊、炸彈等範圍傷害不受掩體保護
+float ARSUnit::IncomingMult(const ARSEntity* Attacker) const
+{
+	if (UKind != TEXT("inf") || !Attacker || Attacker->IsAir() || ParaT >= 0.f || bMoving) return 1.f;
+	return HasCoverAt(Pos, Attacker->Pos) ? 0.6f : 1.f;
+}
+
+// 受到直射火力時，步兵就近（3 格內）找一個面向敵人、又仍在射程內的掩體位置
+bool ARSUnit::SeekCover(const ARSEntity* Threat)
+{
+	if (UKind != TEXT("inf") || !Threat || Threat->IsAir() || ParaT >= 0.f) return false;
+	if (Order != TEXT("idle") && Order != TEXT("engage") && Order != TEXT("engage_am") && Order != TEXT("return_home")) return false;
+	if (Game->Time < NextCoverT) return false;
+	NextCoverT = Game->Time + RS::Rand(4.f, 5.5f);
+	if (HasCoverAt(Pos, Threat->Pos)) return false;
+	const float Keep = HasWeapon() ? WeaponRange() - 0.25f : 1e9f;
+	const int32 CX = FMath::FloorToInt(Pos.X), CY = FMath::FloorToInt(Pos.Y);
+	FVector2D Best = FVector2D::ZeroVector;
+	float BestD = 1e9f;
+	for (int32 Y = CY - 3; Y <= CY + 3; ++Y)
+		for (int32 X = CX - 3; X <= CX + 3; ++X)
+		{
+			const FVector2D C(X + 0.5f, Y + 0.5f);
+			if (!Game->PassablePos(C) || Game->BldAt(X, Y)) continue;
+			const FVector2D Dir = (Threat->Pos - C).GetSafeNormal();
+			for (int32 DY = -1; DY <= 1; ++DY)
+				for (int32 DX = -1; DX <= 1; ++DX)
+				{
+					if ((DX == 0 && DY == 0) || !IsCoverCell(X + DX, Y + DY)) continue;
+					const FVector2D Cd = FVector2D(DX, DY).GetSafeNormal();
+					if (FVector2D::DotProduct(Cd, Dir) < 0.45f) continue;
+					const FVector2D Spot = C + Cd * 0.2f;
+					const float TD = Threat->DistTo(Spot);
+					if (TD > Keep || TD < 1.5f) continue;
+					const float D = FVector2D::Distance(Pos, Spot);
+					if (D < BestD && D < 3.2f)
+					{
+						BestD = D;
+						Best = Spot;
+					}
+				}
+		}
+	if (BestD > 3.2f) return false;
+	TArray<FVector2D> P = Game->FindPath(Pos, Best);
+	if (P.Num() == 0) return false;
+	float Len = 0.f;
+	FVector2D Prev = Pos;
+	for (const FVector2D& Q : P)
+	{
+		Len += FVector2D::Distance(Prev, Q);
+		Prev = Q;
+	}
+	if (Len > 4.5f) return false;   // 要繞遠路才到的掩體不去
+	if (Order != TEXT("tocover") && Order != TEXT("dodge")) ResumeOrder = Order;
+	if (CanHit(Weapon, Threat)) Target = const_cast<ARSEntity*>(Threat);
+	Order = TEXT("tocover");
+	Path = P;
+	Repaths = 0;
+	StuckT = 0.f;
+	StuckRef = Pos;
+	return true;
+}
+
+// 炮彈、炸彈落在附近：往外散開 1~2 格，之後回到原本的指令
+void ARSUnit::Scatter(const FVector2D& From)
+{
+	if (UKind != TEXT("inf") || bDead || ParaT >= 0.f || Game->Time < NextDodgeT) return;
+	static const TSet<FString> Ok = { TEXT("idle"), TEXT("engage"), TEXT("engage_am"), TEXT("amove"), TEXT("return_home"), TEXT("tocover") };
+	if (!Ok.Contains(Order)) return;
+	FVector2D Away = Pos - From;
+	Away = Away.SizeSquared() < 1e-4f ? RS::FromAngle(RS::Rand(0.f, 2.f * PI)) : Away.GetSafeNormal();
+	Away = RS::Rot(Away, RS::Rand(-0.8f, 0.8f));
+	FVector2D Dest = Pos + Away * RS::Rand(1.2f, 1.8f);
+	if (!Game->PassablePos(Dest) || !Game->Los(Pos, Dest))
+	{
+		Dest = Pos + Away * 0.8f;
+		if (!Game->PassablePos(Dest) || !Game->Los(Pos, Dest)) return;
+	}
+	NextDodgeT = Game->Time + 2.5f;
+	if (Order != TEXT("tocover")) ResumeOrder = Order;
+	Order = TEXT("dodge");
+	Path.Reset();
+	Path.Add(Dest);
+	Repaths = 0;
+	StuckT = 0.f;
+	StuckRef = Pos;
+}
+
+// 掩體 / 散開結束：回到原本的指令（推進中就繼續推進，交戰中就繼續打）
+void ARSUnit::ResumeAfterManeuver()
+{
+	const FString R = ResumeOrder;
+	ResumeOrder.Reset();
+	Path.Reset();
+	bMoving = false;
+	ARSEntity* T = Target.Get();
+	const bool bT = RSAlive(T) && IsEnemy(T) && HasWeapon();
+	if (R == TEXT("amove") || R == TEXT("engage_am"))
+	{
+		if (bT && R == TEXT("engage_am"))
+		{
+			Order = TEXT("engage_am");
+		}
+		else
+		{
+			Order = TEXT("amove");
+			SetPath(AmoveDest);
+		}
+		return;
+	}
+	if (bT)
+	{
+		if (R != TEXT("engage")) HomePos = Pos;
+		Order = TEXT("engage");
+		return;
+	}
+	Target = nullptr;
+	Order = TEXT("idle");
+	HomePos = Pos;
+}
+
+// 自動交戰中重傷（< 25%）且仍在挨打：往自家最近的建築撤退最多 7 格。玩家下的攻擊 / 攻擊移動指令不受影響
+bool ARSUnit::TryRetreat(const ARSEntity* Threat)
+{
+	if (!Threat || UKind == TEXT("air") || UKind == TEXT("ship") || Def->bHarvester || !Def->Mcv.IsEmpty()) return false;
+	if (Hp > MaxHp * 0.25f || Game->Time < NextRetreatT) return false;
+	if (Order != TEXT("idle") && Order != TEXT("engage") && Order != TEXT("return_home") && Order != TEXT("tocover")) return false;
+	NextRetreatT = Game->Time + 10.f;
+	const ARSBuilding* Home = nullptr;
+	float HD = 1e9f;
+	for (ARSBuilding* B : Game->Buildings)
+	{
+		if (!B || B->bDead || B->Player != Player || B->Def->bWall) continue;
+		const float D = B->DistTo(Pos);
+		if (D < HD)
+		{
+			HD = D;
+			Home = B;
+		}
+	}
+	FVector2D Dir;
+	float Len = 7.f;
+	if (Home && HD > 2.f)
+	{
+		Dir = (Home->Pos - Pos).GetSafeNormal();
+		Len = FMath::Min(Len, HD - 1.f);
+	}
+	else
+	{
+		Dir = (Pos - Threat->Pos).GetSafeNormal();
+	}
+	if (Dir.IsNearlyZero()) return false;
+	FVector2D Dest = Pos + Dir * Len;
+	Dest.X = FMath::Clamp(Dest.X, 1.f, float(Game->W - 2));
+	Dest.Y = FMath::Clamp(Dest.Y, 1.f, float(Game->H - 2));
+	TArray<FVector2D> P = Game->FindPath(Pos, Dest);
+	if (P.Num() == 0) return false;
+	Waypoints.Reset();
+	ResumeOrder.Reset();
+	Target = nullptr;
+	Order = TEXT("retreat");
+	Path = P;
+	Repaths = 0;
+	StuckT = 0.f;
+	StuckRef = Pos;
+	return true;
+}
+
+// 挨打時呼叫 6 格內閒置、打得到對方的友軍一起還擊
+void ARSUnit::CallForHelp(ARSEntity* Attacker)
+{
+	if (!RSAlive(Attacker) || Game->Time < NextCallT) return;
+	NextCallT = Game->Time + 1.5f;
+	for (ARSUnit* O : Game->Units)
+	{
+		if (!O || O == this || O->bDead || O->Player != Player || O->IsAir() || O->ParaT >= 0.f) continue;
+		if (O->Def->bHarvester || !O->HasWeapon()) continue;
+		if (O->Order != TEXT("idle") && O->Order != TEXT("return_home")) continue;
+		if (FVector2D::Distance(O->Pos, Pos) > 6.f) continue;
+		if (!O->CanHit(O->Weapon, Attacker) || Attacker->DistTo(O->Pos) > O->WeaponRange() + 4.f) continue;
+		if (O->Order == TEXT("idle")) O->HomePos = O->Pos;
+		O->Target = Attacker;
+		O->Order = TEXT("engage");
+	}
 }
 
 // ───────────────────────── 移動 ─────────────────────────
@@ -1175,14 +1424,17 @@ void ARSUnit::UpdateVisual(float Dt)
 	if (UKind == TEXT("inf") && Body)
 	{
 		// 走路動畫：雙腿前後擺動、身體上下起伏並微微前傾；停下時回到站姿
+		// 躲在掩體後時蹲低：身體下沉、前傾，雙腿往前收
 		const float Ph = AnimT * 11.f;
 		const float Swing = bMoving ? FMath::Sin(Ph) * 34.f : 0.f;
-		Body->SetRelativeLocation(FVector(0, 0, bMoving ? FMath::Abs(FMath::Cos(Ph)) * 2.5f : 0.f));
-		Body->SetRelativeRotation(FRotator(bMoving ? -7.f : 0.f, 0.f, bMoving ? FMath::Sin(Ph) * 3.f : 0.f));
+		CrouchA = FMath::FInterpTo(CrouchA, (bInCover && !bMoving) ? 1.f : 0.f, Dt, 8.f);
+		Body->SetRelativeLocation(FVector(0, 0, (bMoving ? FMath::Abs(FMath::Cos(Ph)) * 2.5f : 0.f) - 7.f * CrouchA));
+		Body->SetRelativeRotation(FRotator((bMoving ? -7.f : 0.f) - 12.f * CrouchA, 0.f, bMoving ? FMath::Sin(Ph) * 3.f : 0.f));
+		const float Kneel = 55.f * CrouchA;
 		if (Limbs.Num() >= 2)
 		{
-			if (Limbs[0]) Limbs[0]->SetRelativeRotation(FRotator(Swing, 0.f, 0.f));
-			if (Limbs[1]) Limbs[1]->SetRelativeRotation(FRotator(-Swing, 0.f, 0.f));
+			if (Limbs[0]) Limbs[0]->SetRelativeRotation(FRotator(Swing + Kneel, 0.f, 0.f));
+			if (Limbs[1]) Limbs[1]->SetRelativeRotation(FRotator(-Swing + Kneel, 0.f, 0.f));
 		}
 	}
 	SetActorRotation(FRotator(Pitch, FMath::RadiansToDegrees(Facing), Roll));
