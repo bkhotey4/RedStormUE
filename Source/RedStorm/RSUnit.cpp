@@ -136,6 +136,10 @@ void ARSUnit::Update(float Dt)
 	}
 	if (!bDead && UKind != TEXT("air")) ResolveSolid();
 	if (!bDead && UKind == TEXT("veh") && bMoving) CrushInfantry();
+	if (!bDead && UKind == TEXT("veh") && bMoving && bShown && RS::Rand01() < Dt * 7.f)
+	{
+		Game->Fx->TrackDust(Pos - RS::FromAngle(Facing) * 0.42f);
+	}
 	if (!bDead && UKind == TEXT("ship") && bMoving && RS::Rand01() < Dt * 8.f && bShown)
 	{
 		Game->Fx->Wake(Pos - RS::FromAngle(Facing) * 0.45f);

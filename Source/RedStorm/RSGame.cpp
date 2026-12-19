@@ -24,6 +24,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/PlayerController.h"
 
@@ -2137,6 +2138,27 @@ void ARSGame::UpdateEnvironment(float Dt, float VDt)
 			const bool bOn = bNight && B->bShown && FVector::DistXY(B->GetActorLocation(), Focus) < Reach;
 			if (bOn) B->NightLight->SetIntensity(Darkness * 14.f);
 			if (B->NightLight->IsVisible() != bOn) B->NightLight->SetVisibility(bOn);
+		}
+		// 車燈：入夜後只開鏡頭附近最近的幾台車（每盞都是即時光源，數量要設上限）
+		static constexpr int32 MAX_HEADLIGHTS = 24;
+		TArray<TPair<float, ARSUnit*>> Cand;
+		for (ARSUnit* U : Units)
+		{
+			if (!U || !U->HeadLight) continue;
+			if (bNight && Darkness > 0.25f && !U->bDead && U->bShown)
+			{
+				const float D = FVector::DistXY(U->GetActorLocation(), Focus);
+				if (D < Reach) { Cand.Add(TPair<float, ARSUnit*>(D, U)); continue; }
+			}
+			if (U->HeadLight->IsVisible()) U->HeadLight->SetVisibility(false);
+		}
+		Cand.Sort([](const TPair<float, ARSUnit*>& A, const TPair<float, ARSUnit*>& B2) { return A.Key < B2.Key; });
+		for (int32 I = 0; I < Cand.Num(); ++I)
+		{
+			USpotLightComponent* HL = Cand[I].Value->HeadLight;
+			const bool bOn = I < MAX_HEADLIGHTS;
+			if (bOn) HL->SetIntensity(Darkness * 40.f);
+			if (HL->IsVisible() != bOn) HL->SetVisibility(bOn);
 		}
 	}
 	// 降水粒子

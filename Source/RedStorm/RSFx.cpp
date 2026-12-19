@@ -94,6 +94,26 @@ void ARSFx::Release(UStaticMeshComponent* C)
 	Free.Add(C);
 }
 
+void ARSFx::TrackDust(const FVector2D& World)
+{
+	// 揚塵只是裝飾：粒子池用到六成以上就讓給爆炸、煙霧
+	if (Parts.Num() >= MAX_PARTS * 6 / 10 || !Game || !Game->Map) return;
+	if (Game->Weather == 1) return;
+	const FRSMap& M = *Game->Map;
+	const int32 X = FMath::FloorToInt(World.X), Y = FMath::FloorToInt(World.Y);
+	if (!M.Inb(X, Y)) return;
+	const uint8 T = M.Terrain[M.Idx(X, Y)];
+	if (T == FRSMap::T_WATER || T == FRSMap::T_ROAD) return;
+	FLinearColor C(0.55f, 0.48f, 0.38f);
+	float A = 1.f;
+	if (M.Theme == TEXT("desert")) { C = FLinearColor(0.78f, 0.68f, 0.5f); A = 1.4f; }
+	else if (M.Theme == TEXT("snow")) { C = FLinearColor(0.92f, 0.94f, 0.97f); A = 1.1f; }
+	else if (T == FRSMap::T_BASE) A = 0.6f;   // 草地：淡一點
+	if (T == FRSMap::T_DIRT) A *= 1.25f;
+	AddPart(S(World, 3.f) + FVector(RS::Rand(-8, 8), RS::Rand(-8, 8), 0), FVector(RS::Rand(-10, 10), RS::Rand(-10, 10), RS::Rand(8, 18)),
+		7.f * A, 30.f * A, C, 1.1f, 0.f, true);
+}
+
 void ARSFx::AddPart(const FVector& P, const FVector& V, float S0, float S1, const FLinearColor& C, float D, float G, bool bSmoke, float Delay, bool bFlat)
 {
 	if (Parts.Num() >= MAX_PARTS) return;

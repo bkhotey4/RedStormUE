@@ -6,6 +6,7 @@
 #include "RSPlayer.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -523,6 +524,22 @@ namespace RSV
 		}
 		E->VisualTop = 58.f;
 		E->PickRadius = FMath::Max(L, Wd) * 0.55f;
+		// 夜間車燈：車頭一盞往前下方照的聚光燈，平時關閉（不投影，只照地面）
+		USpotLightComponent* HL = NewObject<USpotLightComponent>(E);
+		HL->SetupAttachment(E->Body.Get());
+		HL->SetRelativeLocation(FVector(L * 0.5f + 4.f, 0.f, 22.f));
+		HL->SetRelativeRotation(FRotator(-28.f, 0.f, 0.f));
+		HL->SetIntensityUnits(ELightUnits::Candelas);
+		HL->SetIntensity(0.f);
+		HL->SetAttenuationRadius(520.f);
+		HL->SetInnerConeAngle(14.f);
+		HL->SetOuterConeAngle(30.f);
+		HL->SetLightColor(FLinearColor(1.f, 0.9f, 0.72f));
+		HL->SetCastShadows(false);
+		HL->SetVisibility(false);
+		HL->RegisterComponent();
+		E->AddInstanceComponent(HL);
+		E->HeadLight = HL;
 	}
 
 	// ───────────────────────── 艦艇 ─────────────────────────
