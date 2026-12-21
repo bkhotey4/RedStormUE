@@ -835,10 +835,9 @@ void ARSUnit::CallForHelp(ARSEntity* Attacker)
 	NextCallT = Game->Time + 1.5f;
 	for (ARSUnit* O : Game->Units)
 	{
-		if (!O || O == this || O->bDead || O->Player != Player || O->IsAir() || O->ParaT >= 0.f) continue;
-		if (O->Def->bHarvester || !O->HasWeapon()) continue;
+		if (!O || O == this || O->bDead || O->Player != Player || FVector2D::DistSquared(O->Pos, Pos) > 36.f) continue;
+		if (O->IsAir() || O->ParaT >= 0.f || O->Def->bHarvester || !O->HasWeapon()) continue;
 		if (O->Order != TEXT("idle") && O->Order != TEXT("return_home")) continue;
-		if (FVector2D::Distance(O->Pos, Pos) > 6.f) continue;
 		if (!O->CanHit(O->Weapon, Attacker) || Attacker->DistTo(O->Pos) > O->WeaponRange() + 4.f) continue;
 		if (O->Order == TEXT("idle")) O->HomePos = O->Pos;
 		O->Target = Attacker;

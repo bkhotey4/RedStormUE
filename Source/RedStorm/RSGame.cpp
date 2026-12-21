@@ -719,9 +719,13 @@ ARSEntity* ARSGame::FindTarget(const ARSEntity* Ent, const FRSWeapon& Wp, float 
 	const FVector2D MP = Ent->Pos;
 	const float MinR = Wp.MinRange;
 	const ARSUnit* EU = Cast<ARSUnit>(Ent);
+	// 每個單位每 0.4 秒左右就掃一次全部單位與建築：先用最便宜的距離平方排除射程外的目標，
+	// 再做外交判斷與彈頭表查詢（兩層字串 TMap），大軍團時省下大部分成本
+	const float RngSq = Rng * Rng;
 	for (ARSUnit* U : Units)
 	{
-		if (!U || U->bDead || !Ent->Player->IsEnemyOf(U->Player)) continue;
+		if (!U || U->bDead || FVector2D::DistSquared(MP, U->Pos) > RngSq) continue;
+		if (!Ent->Player->IsEnemyOf(U->Player)) continue;
 		if (U->Def->bSpy)
 		{
 			if (!EU || EU->UKind != TEXT("inf") || FVector2D::Distance(MP, U->Pos) > 2.2f) continue;
@@ -748,13 +752,15 @@ ARSEntity* ARSGame::FindTarget(const ARSEntity* Ent, const FRSWeapon& Wp, float 
 		}
 	}
 	if (bAirOnly || Wp.bAirOnly) return Best;
+	const float BldEff = D.WarheadMult(Wp.Wh, TEXT("bld"));
+	if (BldEff < 0.02f) return Best;
 	for (ARSBuilding* B : Buildings)
 	{
-		if (!B || B->bDead || !Ent->Player->IsEnemyOf(B->Player) || B->Def->bWall) continue;
-		const float Eff = D.WarheadMult(Wp.Wh, TEXT("bld"));
-		if (Eff < 0.02f) continue;
+		if (!B || B->bDead || B->Def->bWall) continue;
 		const float Dd = B->DistTo(MP);
 		if (Dd > Rng || Dd < MinR) continue;
+		if (!Ent->Player->IsEnemyOf(B->Player)) continue;
+		const float Eff = BldEff;
 		float S = Dd + 1.5f - Eff;
 		if (B->HasWeapon()) S -= 3.f;
 		if (bPreferUnits) S += 6.f;
