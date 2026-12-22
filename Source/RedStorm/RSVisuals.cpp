@@ -1389,7 +1389,12 @@ namespace RSV
 			for (int32 I = 0; I < Mats.Num(); ++I)
 			{
 				const FName Nm(*FString::Printf(TEXT("M%d"), I));
-				SM->GetStaticMaterials().Add(FStaticMaterial(Mats[I], Nm, Nm));
+				// 三個參數的建構子只有編輯器版才有；打包版（Shipping）沒有 ImportedMaterialSlotName
+				FStaticMaterial SMat(Mats[I], Nm);
+#if WITH_EDITORONLY_DATA
+				SMat.ImportedMaterialSlotName = Nm;
+#endif
+				SM->GetStaticMaterials().Add(SMat);
 			}
 			UStaticMesh::FBuildMeshDescriptionsParams Params;
 			Params.bFastBuild = true;
