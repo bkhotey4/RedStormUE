@@ -1943,8 +1943,21 @@ void ARSGame::Tick(float DeltaSeconds)
 	}
 	// 外觀更新（暫停時也維持鏡頭與畫面）
 	const float VDt = (bPaused || bGameOver || bModal) ? 0.f : FMath::Min(DeltaSeconds, 0.05f) * Speed;
-	for (ARSUnit* U : Units)
-		if (U && !U->bDead && U->bShown) U->UpdateVisual(VDt);
+	// 鏡頭照不到的遠處單位每 4 格才更新一次外觀（各單位錯開），省下大部分的變換更新；
+	// 範圍比畫面大一圈，鏡頭移過去之前就已恢復每格更新
+	{
+		const FVector Focus = Cam ? Cam->GetFocusWorld() : FVector::ZeroVector;
+		const float Near = Cam ? 3600.f / FMath::Clamp(Cam->Zoom, 0.4f, 2.5f) * 1.6f + 800.f : 1e9f;
+		const float NearSq = Near * Near;
+		const uint32 Phase = uint32(GFrameCounter);
+		for (ARSUnit* U : Units)
+		{
+			if (!U || U->bDead || !U->bShown) continue;
+			const float DX = U->Pos.X * RS_CELL - Focus.X, DY = U->Pos.Y * RS_CELL - Focus.Y;
+			if (DX * DX + DY * DY <= NearSq) U->UpdateVisual(VDt);
+			else if (((Phase + uint32(U->EntId)) & 3u) == 0u) U->UpdateVisual(VDt * 4.f);
+		}
+	}
 	for (ARSBuilding* B : Buildings)
 		if (B && !B->bDead) B->UpdateVisual(VDt);
 	UpdateCrateVisuals(VDt);
@@ -2163,7 +2176,7 @@ void ARSGame::UpdateEnvironment(float Dt, float VDt)
 			if (!U || !U->HeadLight) continue;
 			if (bNight && Darkness > 0.25f && !U->bDead && U->bShown)
 			{
-				const float D = FVector::DistXY(U->GetActorLocation(), Focus);
+				const float D = FVector2D::Distance(U->Pos * RS_CELL, FVector2D(Focus.X, Focus.Y));
 				if (D < Reach) { Cand.Add(TPair<float, ARSUnit*>(D, U)); continue; }
 			}
 			if (U->HeadLight->IsVisible()) U->HeadLight->SetVisibility(false);

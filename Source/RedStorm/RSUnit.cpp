@@ -1434,7 +1434,6 @@ void ARSUnit::UpdateVisual(float Dt)
 	{
 		Loc.Z += FMath::Min(ParaT, 2.f) * 70.f * RS_ZS;
 	}
-	SetActorLocation(Loc);
 	float Roll = 0.f, Pitch = 0.f;
 	if (UKind == TEXT("air") && bMoving && !Def->bAirship) Roll = 10.f * FMath::Sin(AnimT * 1.3f);
 	if (UKind == TEXT("inf") && Body)
@@ -1444,8 +1443,9 @@ void ARSUnit::UpdateVisual(float Dt)
 		const float Ph = AnimT * 11.f;
 		const float Swing = bMoving ? FMath::Sin(Ph) * 34.f : 0.f;
 		CrouchA = FMath::FInterpTo(CrouchA, (bInCover && !bMoving) ? 1.f : 0.f, Dt, 8.f);
-		Body->SetRelativeLocation(FVector(0, 0, (bMoving ? FMath::Abs(FMath::Cos(Ph)) * 2.5f : 0.f) - 7.f * CrouchA));
-		Body->SetRelativeRotation(FRotator((bMoving ? -7.f : 0.f) - 12.f * CrouchA, 0.f, bMoving ? FMath::Sin(Ph) * 3.f : 0.f));
+		// 位置與旋轉一次設定：每次設定都會把整個子元件樹的變換重算一遍
+		Body->SetRelativeLocationAndRotation(FVector(0, 0, (bMoving ? FMath::Abs(FMath::Cos(Ph)) * 2.5f : 0.f) - 7.f * CrouchA),
+			FRotator((bMoving ? -7.f : 0.f) - 12.f * CrouchA, 0.f, bMoving ? FMath::Sin(Ph) * 3.f : 0.f));
 		const float Kneel = 55.f * CrouchA;
 		if (Limbs.Num() >= 2)
 		{
@@ -1453,7 +1453,7 @@ void ARSUnit::UpdateVisual(float Dt)
 			if (Limbs[1]) Limbs[1]->SetRelativeRotation(FRotator(-Swing + Kneel, 0.f, 0.f));
 		}
 	}
-	SetActorRotation(FRotator(Pitch, FMath::RadiansToDegrees(Facing), Roll));
+	SetActorLocationAndRotation(Loc, FRotator(Pitch, FMath::RadiansToDegrees(Facing), Roll));
 	if (TurretPivot && bHasTurret)
 	{
 		TurretPivot->SetRelativeRotation(FRotator(0.f, FMath::RadiansToDegrees(RS::WrapPi(Turret - Facing)), 0.f));
