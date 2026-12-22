@@ -2249,8 +2249,12 @@ void ARSGame::MakeWreck(ARSUnit* U)
 	for (UStaticMeshComponent* C : Comps)
 	{
 		if (!C || !C->IsVisible()) continue;
-		const float V = RS::Rand(0.035f, 0.075f);
-		RSV::SetColor(C, FLinearColor(V * 1.1f, V, V * 0.9f));
+		// 合併後一個元件有多個材質槽（原本的各個零件顏色），每槽各自燒成深淺不一的焦黑
+		for (int32 Slot = 0, NS = FMath::Max(1, C->GetNumMaterials()); Slot < NS; ++Slot)
+		{
+			const float V = RS::Rand(0.035f, 0.075f);
+			C->SetMaterial(Slot, RSV::Mat(FLinearColor(V * 1.1f, V, V * 0.9f)));
+		}
 	}
 	if (U->Body) U->Body->AddLocalRotation(FRotator(RS::Rand(-7.f, 7.f), RS::Rand(-12.f, 12.f), RS::Rand(-9.f, 9.f)));
 	// 一半機率砲塔被炸飛、歪倒在一旁

@@ -45,6 +45,7 @@ private:
 	UPROPERTY() TObjectPtr<UAudioComponent> AckComp = nullptr;
 	UPROPERTY() TObjectPtr<UAudioComponent> MusicComp = nullptr;
 	FString MusicName;
+	double NextMusicTry = 0.0;   // 音樂播不出來（例如沒有音效裝置）時，每秒最多重試一次
 	TArray<FString> VoiceQueue;
 	TMap<FString, double> LastPlay;
 	TMap<FString, double> LastVoice;
