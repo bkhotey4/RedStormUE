@@ -7,6 +7,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Misc/CommandLine.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -1195,6 +1197,67 @@ namespace RSV
 		}
 	}
 
+	// 合併零件：一台坦克由 70 多個幾何體組成，每個都是獨立元件，移動時每格都要更新 70 多個變換、
+	// 繪製執行緒也要逐一處理（效能量測顯示瓶頸在 CPU 而不是 GPU）。
+	// 把「同一個父節點、同一個網格、同一個材質、同樣陰影 / 剔除設定」的零件併成一個 Instanced Static Mesh，
+	// 砲塔、旋轉天線、步兵雙腿等各自的父節點不變，動畫照常；隊伍色零件與掛有子元件的零件不併
+	static void MergeParts(ARSEntity* E)
+	{
+		if (!E || !E->Body) return;
+		TArray<UStaticMeshComponent*> Parts;
+		E->GetComponents<UStaticMeshComponent>(Parts);
+		struct FKey
+		{
+			USceneComponent* Parent; UStaticMesh* Mesh; UMaterialInterface* Mat; bool bShadow; bool bDF; float Cull;
+			bool operator==(const FKey& O) const { return Parent == O.Parent && Mesh == O.Mesh && Mat == O.Mat && bShadow == O.bShadow && bDF == O.bDF && Cull == O.Cull; }
+		};
+		TArray<TPair<FKey, TArray<UStaticMeshComponent*>>> Groups;
+		for (UStaticMeshComponent* C : Parts)
+		{
+			if (!C || C->GetClass() != UStaticMeshComponent::StaticClass()) continue;
+			if (E->TeamParts.Contains(C) || C->GetNumChildrenComponents() > 0 || !C->GetAttachParent() || !C->IsVisible()) continue;
+			const FKey K{ C->GetAttachParent(), C->GetStaticMesh(), C->GetMaterial(0), (bool)C->CastShadow, (bool)C->bAffectDistanceFieldLighting, C->CachedMaxDrawDistance };
+			TPair<FKey, TArray<UStaticMeshComponent*>>* G = Groups.FindByPredicate([&K](const TPair<FKey, TArray<UStaticMeshComponent*>>& X) { return X.Key == K; });
+			if (!G) G = &Groups.Emplace_GetRef(K, TArray<UStaticMeshComponent*>());
+			G->Value.Add(C);
+		}
+		int32 Before = Parts.Num(), Removed = 0;
+		for (TPair<FKey, TArray<UStaticMeshComponent*>>& G : Groups)
+		{
+			if (G.Value.Num() < 2) continue;
+			const FKey& K = G.Key;
+			UStaticMeshComponent* First = G.Value[0];
+			UInstancedStaticMeshComponent* ISM = NewObject<UInstancedStaticMeshComponent>(E);
+			ISM->SetMobility(First->Mobility);
+			ISM->SetupAttachment(K.Parent);
+			ISM->SetStaticMesh(K.Mesh);
+			ISM->SetMaterial(0, K.Mat);
+			ISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			ISM->SetGenerateOverlapEvents(false);
+			ISM->SetCanEverAffectNavigation(false);
+			ISM->bReceivesDecals = false;
+			ISM->SetCastShadow(K.bShadow);
+			ISM->bAffectDistanceFieldLighting = K.bDF;
+			ISM->bUseAsOccluder = First->bUseAsOccluder;
+			if (K.Cull > 0.f) ISM->SetCullDistance(K.Cull);
+			ISM->RegisterComponent();
+			E->AddInstanceComponent(ISM);
+			for (UStaticMeshComponent* C : G.Value)
+			{
+				ISM->AddInstance(C->GetRelativeTransform(), false);
+				C->DestroyComponent();
+				++Removed;
+			}
+			--Removed;
+		}
+		static TSet<FString> Logged;
+		if (!Logged.Contains(E->TypeId))
+		{
+			Logged.Add(E->TypeId);
+			UE_LOG(LogTemp, Log, TEXT("RSV merge %s: %d -> %d mesh components"), *E->TypeId, Before, Before - Removed);
+		}
+	}
+
 	static void BuildEntityInner(FB& B, ARSEntity* E);
 
 	void BuildEntity(ARSEntity* E)
@@ -1203,6 +1266,9 @@ namespace RSV
 		FB B;
 		BuildEntityInner(B, E);
 		OptimizeParts(E);
+		// 命令列 -RSNoMerge 可關閉合併（效能比較用）
+		static const bool bNoMerge = FParse::Param(FCommandLine::Get(), TEXT("RSNoMerge"));
+		if (!bNoMerge) MergeParts(E);
 	}
 
 	static void BuildEntityInner(FB& B, ARSEntity* E)
