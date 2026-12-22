@@ -22,6 +22,9 @@
 #include "RSBuilding.h"
 #include "UnrealClient.h"
 #include "Misc/CommandLine.h"
+#include "Misc/App.h"
+#include "RenderTimer.h"
+#include "DynamicRHI.h"
 
 ARSGameMode::ARSGameMode()
 {
@@ -42,6 +45,15 @@ void ARSGameMode::BeginPlay()
 	Audio->Init(GetWorld());
 	bAutoTest = FParse::Param(FCommandLine::Get(), TEXT("RSAutoTest"));
 	if (bAutoTest) { UE_LOG(LogRS, Display, TEXT("AUTOTEST begin")); PlayIntro(); return; }
+	bPerf = FParse::Param(FCommandLine::Get(), TEXT("RSPerf"));
+	if (bPerf)
+	{
+		FParse::Value(FCommandLine::Get(), TEXT("RSPerfMap="), PerfMap);
+		FParse::Value(FCommandLine::Get(), TEXT("RSPerfSecs="), PerfEnd);
+		UE_LOG(LogRS, Display, TEXT("PERF begin map=%d secs=%.0f"), PerfMap, PerfEnd);
+		ToMenu();
+		return;
+	}
 	bGallery = FParse::Param(FCommandLine::Get(), TEXT("RSGallery"));
 	if (bGallery) { ToMenu(); return; }
 	if (FRSUserSettings::Get().bIntroSeen) ToMenu();
@@ -60,6 +72,7 @@ void ARSGameMode::Tick(float DeltaSeconds)
 	StateT += DeltaSeconds;
 	if (Audio) Audio->Tick(DeltaSeconds);
 	if (bAutoTest) AutoTestTick(DeltaSeconds);
+	if (bPerf) PerfTick(DeltaSeconds);
 	if (bGallery) GalleryTick(DeltaSeconds);
 	if (State == ERSState::Intro)
 	{
@@ -268,6 +281,70 @@ void ARSGameMode::AutoShot(const FString& Name)
 	FScreenshotRequest::RequestScreenshot(P, true, false);
 	UE_LOG(LogRS, Display, TEXT("AUTOTEST shot %s state=%d"), *Name, (int32)State);
 	{ ARSCameraPawn* C = GetCam(); APlayerController* PC = GetWorld()->GetFirstPlayerController(); const FVector F = C ? C->GetFocusWorld() : FVector::ZeroVector; const FVector V = (PC && PC->PlayerCameraManager) ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector; UE_LOG(LogRS, Display, TEXT("AUTOTEST cam=%d focus=%s view=%s target=%s"), C ? 1 : 0, *F.ToString(), *V.ToString(), (PC && PC->GetViewTarget()) ? *PC->GetViewTarget()->GetName() : TEXT("none")); }
+}
+
+void ARSGameMode::PerfLog(const TCHAR* Tag, TArray<float>& Ms)
+{
+	if (Ms.Num() == 0) return;
+	double Sum = 0.0;
+	for (float V : Ms) Sum += V;
+	Ms.Sort();
+	const float Avg = float(Sum / Ms.Num());
+	const float P99 = Ms[FMath::Min(Ms.Num() - 1, FMath::FloorToInt(Ms.Num() * 0.99f))];
+	UE_LOG(LogRS, Display, TEXT("PERF %s t=%.0f frames=%d avg_ms=%.2f fps=%.1f p99_ms=%.2f max_ms=%.2f units=%d bldg=%d"),
+		Tag, PerfT, Ms.Num(), Avg, Avg > 0.f ? 1000.f / Avg : 0.f, P99, Ms.Last(),
+		Game ? Game->Units.Num() : 0, Game ? Game->Buildings.Num() : 0);
+	if (Ms.Num() == PerfWin.Num() && &Ms == &PerfWin)
+	{
+		const double N = FMath::Max(1, PerfWin.Num());
+		UE_LOG(LogRS, Display, TEXT("PERF   game_ms=%.2f render_ms=%.2f gpu_ms=%.2f"), PerfGT / N, PerfRT / N, PerfGPU / N);
+		PerfGT = PerfRT = PerfGPU = 0.0;
+	}
+}
+
+void ARSGameMode::PerfTick(float Dt)
+{
+	PerfT += Dt;
+	if (!Game)
+	{
+		if (PerfT < 2.f) return;
+		const TArray<FRSMapPreset>& Ps = FRSDefs::Get().Presets;
+		FRSGameSettings S = DefaultSettings();
+		if (Ps.Num() > 0) S.Map = Ps[FMath::Clamp(PerfMap, 0, Ps.Num() - 1)];
+		S.Seed = 20261222;
+		S.Enemies = 3;
+		S.Difficulty = 2;
+		S.Money = 30000.f;
+		S.Speed = 4.f;
+		S.bEvents = false;
+		FMath::RandInit(S.Seed);
+		StartGame(S);
+		if (Game) Game->EnableAutopilot();
+		PerfT = 0.f;
+		PerfNextLog = 15.f;
+		return;
+	}
+	if (PerfT < 5.f) return;   // 開局載入的頭幾秒不算
+	const float FrameMs = FApp::GetDeltaTime() * 1000.f;
+	PerfAll.Add(FrameMs);
+	PerfWin.Add(FrameMs);
+	PerfGT += FPlatformTime::ToMilliseconds(GGameThreadTime);
+	PerfRT += FPlatformTime::ToMilliseconds(GRenderThreadTime);
+	PerfGPU += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0));
+	PerfMaxUnits = FMath::Max(PerfMaxUnits, Game->Units.Num());
+	if (PerfT >= PerfNextLog)
+	{
+		PerfNextLog += 15.f;
+		PerfLog(TEXT("window"), PerfWin);
+		PerfWin.Reset();
+	}
+	if (PerfT >= PerfEnd)
+	{
+		PerfLog(TEXT("summary"), PerfAll);
+		UE_LOG(LogRS, Display, TEXT("PERF max_units=%d"), PerfMaxUnits);
+		bPerf = false;
+		QuitGame();
+	}
 }
 
 void ARSGameMode::AutoStats(const TCHAR* Tag)
