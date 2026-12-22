@@ -1,4 +1,5 @@
 ﻿#include "RSAI.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSDefs.h"
 #include "RSGame.h"
@@ -84,6 +85,7 @@ FVector2D URSAI::EnemyDir() const
 
 void URSAI::Update(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_Update_RSAI");
 	if (!P->bAlive) return;
 	ThinkT -= Dt;
 	RetargetT -= Dt;

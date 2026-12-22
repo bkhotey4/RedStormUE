@@ -1,4 +1,5 @@
 ﻿#include "RSUnit.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSGame.h"
 #include "RSPlayer.h"
@@ -70,6 +71,7 @@ FVector ARSUnit::Center3D() const
 
 void ARSUnit::Update(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_Update");
 	if (bDead) return;
 	// 受損車輛冒煙（低於 20% 起火）
 	if ((UKind == TEXT("veh") || UKind == TEXT("ship")) && bShown && Hp < MaxHp * 0.45f)
@@ -268,6 +270,7 @@ bool ARSUnit::CanHit(const FRSWeapon* W, const ARSEntity* T) const
 // ───────────────────────── 地面 ─────────────────────────
 void ARSUnit::UpdateGround(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateGround");
 	if (Def->bHarvester)
 	{
 		UpdateHarvester(Dt);
@@ -543,6 +546,7 @@ void ARSUnit::FireOnMove(float Dt)
 
 void ARSUnit::UpdateAA(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateAA");
 	if (Scan2T <= 0.f)
 	{
 		Scan2T = 0.5f;
@@ -641,6 +645,7 @@ bool ARSUnit::IsCoverCell(int32 X, int32 Y) const
 // 站在 At，有沒有一格掩體擋在 From 方向
 bool ARSUnit::HasCoverAt(const FVector2D& At, const FVector2D& From) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_HasCoverAt");
 	const FVector2D ToF = From - At;
 	const float Df = ToF.Size();
 	if (Df < 1.2f) return false;   // 貼臉時掩體沒用
@@ -831,6 +836,7 @@ bool ARSUnit::TryRetreat(const ARSEntity* Threat)
 // 挨打時呼叫 6 格內閒置、打得到對方的友軍一起還擊
 void ARSUnit::CallForHelp(ARSEntity* Attacker)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_CallForHelp");
 	if (!RSAlive(Attacker) || Game->Time < NextCallT) return;
 	NextCallT = Game->Time + 1.5f;
 	for (ARSUnit* O : Game->Units)
@@ -848,6 +854,7 @@ void ARSUnit::CallForHelp(ARSEntity* Attacker)
 // ───────────────────────── 移動 ─────────────────────────
 bool ARSUnit::SetPath(const FVector2D& To)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_SetPath");
 	Path = Game->FindPath(Pos, To, UKind == TEXT("ship"));
 	Repaths = 0;
 	StuckT = 0.f;
@@ -857,6 +864,7 @@ bool ARSUnit::SetPath(const FVector2D& To)
 
 bool ARSUnit::Follow(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_Follow");
 	if (Path.Num() == 0)
 	{
 		bMoving = false;
@@ -941,6 +949,7 @@ float ARSUnit::WeaponRange() const
 // 戰車輾壓：行進中的車輛壓過敵方步兵即擊殺
 void ARSUnit::CrushInfantry()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_CrushInfantry");
 	TArray<ARSUnit*> Nb;
 	Game->Neighbors(Pos, Nb);
 	for (ARSUnit* O : Nb)
@@ -956,6 +965,7 @@ void ARSUnit::CrushInfantry()
 
 void ARSUnit::ResolveSolid()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_ResolveSolid");
 	// 進入建築的動作（卸礦、佔領、進駐、展開）不受限制
 	static const TSet<FString> Exempt = { TEXT("unload"), TEXT("capture"), TEXT("garrison"), TEXT("toref"), TEXT("deploy") };
 	if (Exempt.Contains(Order) || ParaT >= 0.f) return;
@@ -1026,6 +1036,7 @@ void ARSUnit::Separate(float Dt)
 // ───────────────────────── 採礦車 ─────────────────────────
 void ARSUnit::UpdateHarvester(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateHarvester");
 	FRSMap& M = *Game->Map;
 	if (Order == TEXT("idle") || Order == TEXT("move"))
 	{
@@ -1188,6 +1199,7 @@ ARSEntity* ARSUnit::DroneTarget()
 
 void ARSUnit::UpdateAir(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateAir");
 	const bool bJet = Def->bJet;
 	const bool bKami = Def->bKamikaze;
 	const bool bLoiter = Def->bLoiter;
@@ -1406,6 +1418,7 @@ bool ARSUnit::FlyTo(float Dt, const FVector2D& P, float Tol)
 // ───────────────────────── 外觀 ─────────────────────────
 void ARSUnit::UpdateVisual(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateVisual");
 	float Z = Game->GroundHeight(Pos);
 	FVector Loc = Game->ToWorld(Pos);
 	if (UKind == TEXT("air"))

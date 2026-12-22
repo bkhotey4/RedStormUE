@@ -1,4 +1,5 @@
 ﻿#include "RSBuilding.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSGame.h"
 #include "RSPlayer.h"
@@ -59,6 +60,7 @@ FVector ARSBuilding::Center3D() const
 
 void ARSBuilding::Update(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_Update_RSBuilding");
 	if (bDead) return;
 	AnimT += Dt;
 	FlashT -= Dt;
@@ -211,6 +213,7 @@ void ARSBuilding::OnAttacked(ARSEntity* Attacker)
 
 void ARSBuilding::UpdateVisual(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateVisual_RSBuilding");
 	if (!Body) return;
 	float Clip = BuildP;
 	if (bSelling) Clip = 1.f - SellT;

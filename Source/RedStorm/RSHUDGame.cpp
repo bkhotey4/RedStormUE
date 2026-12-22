@@ -1,5 +1,6 @@
 ﻿// ARSHUD：遊戲中介面（建造欄、雷達、上方資訊、世界疊加、各種面板）
 #include "RSHUD.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSDefs.h"
 #include "RSGlobals.h"
@@ -32,6 +33,7 @@ FLinearColor ARSHUD::HpColor(float R) const
 
 void ARSHUD::DrawGame()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawGame_RSHUD");
 	ARSGame* G = Game();
 	if (!G || !G->Human) return;
 	FpsFrames++;
@@ -88,6 +90,7 @@ void ARSHUD::DrawHpBar(float CX, float Y, float W, float R, int32 Segs, const FL
 
 void ARSHUD::DrawUnitBox(ARSEntity* E, const FLinearColor& Col, bool bHp)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawUnitBox_RSHUD");
 	ARSGame* G = Game();
 	if (ARSBuilding* B = Cast<ARSBuilding>(E))
 	{
@@ -156,6 +159,7 @@ void ARSHUD::DrawGroundCircle(ARSGame* G, const FVector2D& C, float R, const FLi
 
 void ARSHUD::DrawWorldOverlay(ARSGame* G)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawWorldOverlay_RSHUD");
 	URSPlayer* Human = G->Human;
 	// 指令標記
 	for (const FRSMarker& Mk : G->Markers)
@@ -345,6 +349,7 @@ void ARSHUD::DrawWorldOverlay(ARSGame* G)
 // ───────────────────────── 上方資訊 ─────────────────────────
 void ARSHUD::DrawTop(ARSGame* G)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawTop_RSHUD");
 	URSPlayer* Human = G->Human;
 	const FRSDefs& D = FRSDefs::Get();
 	FString Info = RS::MMSS(G->Time);
@@ -505,6 +510,7 @@ FVector2D ARSHUD::MMToWorld(ARSGame* G, const FVector2D& P) const
 
 void ARSHUD::UpdateMinimap(ARSGame* G)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateMinimap_RSHUD");
 	const int32 W = G->W, H = G->H;
 	if (MiniBase.Num() != W * H) MiniBase = G->Map->MakePreview(false);
 	if (!MiniTex || MiniTex->GetSizeX() != W)
@@ -546,6 +552,7 @@ void ARSHUD::UpdateMinimap(ARSGame* G)
 
 void ARSHUD::DrawMinimap(ARSGame* G, float X, float Y, float W, float H)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawMinimap_RSHUD");
 	URSPlayer* Human = G->Human;
 	const bool bHacked = G->Time < Human->RadarJamUntil;
 	const bool bRadar = Human->HasRole(TEXT("radar")) && !Human->bLowPower && !bHacked;
@@ -821,6 +828,7 @@ void ARSHUD::PressPower(ARSGame* G, const FString& K)
 
 void ARSHUD::DrawSidebar(ARSGame* G)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawSidebar_RSHUD");
 	URSPlayer* Human = G->Human;
 	const float X0 = VS.X - SW;
 	const float H = VS.Y;

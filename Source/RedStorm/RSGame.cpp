@@ -1,4 +1,5 @@
 ﻿#include "RSGame.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSPlayer.h"
 #include "RSUnit.h"
@@ -658,6 +659,7 @@ FIntPoint ARSGame::NearestWater(FIntPoint C, int32 MaxR) const
 
 TArray<FVector2D> ARSGame::FindPath(const FVector2D& From, const FVector2D& To, bool bWater)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_FindPath");
 	TArray<FVector2D> Out;
 	FRSGridPath& Grid = bWater ? AstarW : Astar;
 	FIntPoint A(FMath::Clamp(FMath::FloorToInt(From.X), 0, W - 1), FMath::Clamp(FMath::FloorToInt(From.Y), 0, H - 1));
@@ -695,6 +697,7 @@ TArray<FVector2D> ARSGame::FindPath(const FVector2D& From, const FVector2D& To, 
 
 void ARSGame::RebuildBuckets()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_RebuildBuckets");
 	Buckets.Reset();
 	for (ARSUnit* U : Units)
 	{
@@ -713,6 +716,7 @@ void ARSGame::Neighbors(const FVector2D& P, TArray<ARSUnit*>& Out) const
 
 ARSEntity* ARSGame::FindTarget(const ARSEntity* Ent, const FRSWeapon& Wp, float Rng, bool bPreferUnits, bool bAirOnly) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_FindTarget");
 	ARSEntity* Best = nullptr;
 	float BestS = 1e9f;
 	const FRSDefs& D = FRSDefs::Get();
@@ -1722,6 +1726,7 @@ void ARSGame::UpdateCrates(float Dt)
 
 void ARSGame::UpdateCrateVisuals(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateCrateVisuals");
 	for (FRSCrate& C : Crates)
 	{
 		C.T += Dt;
@@ -1790,6 +1795,7 @@ void ARSGame::DroneDetonate(ARSUnit* U, ARSEntity* T)
 
 void ARSGame::UpdateEw(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateEw");
 	EwT -= Dt;
 	if (EwT > 0.f) return;
 	EwT = 0.25f;
@@ -1882,6 +1888,7 @@ void ARSGame::RevealAllNow()
 
 void ARSGame::UpdateVisibility()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateVisibility");
 	for (ARSUnit* U : Units)
 	{
 		if (!U || U->bDead) continue;
@@ -1955,6 +1962,7 @@ void ARSGame::Tick(float DeltaSeconds)
 
 void ARSGame::Step(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_Step");
 	Time += Dt;
 	RebuildBuckets();
 	for (URSPlayer* P : Players) P->Update(Dt);
@@ -1999,6 +2007,7 @@ void ARSGame::Step(float Dt)
 
 void ARSGame::CheckVictory()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_CheckVictory");
 	for (URSPlayer* P : Players)
 	{
 		if (P->bNeutral || !P->bAlive) continue;
@@ -2075,6 +2084,7 @@ FString ARSGame::EnvLabel() const
 
 void ARSGame::UpdateEnvironment(float Dt, float VDt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateEnvironment");
 	// 一天 = 10 分鐘遊戲時間
 	Tod = FMath::Fmod(Tod + Dt / 600.f, 1.f);
 	const float Ang = (Tod - 0.25f) * 2.f * PI;
@@ -2273,6 +2283,7 @@ void ARSGame::MakeWreck(ARSUnit* U)
 
 void ARSGame::UpdateWrecks(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateWrecks");
 	for (int32 I = Wrecks.Num() - 1; I >= 0; --I)
 	{
 		FRSWreck& Wk = Wrecks[I];

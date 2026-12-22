@@ -1,4 +1,5 @@
 ﻿#include "RSHUD.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSDefs.h"
 #include "RSGlobals.h"
@@ -193,6 +194,7 @@ float ARSHUD::TextW(const FString& Txt, float Size, bool bBold)
 
 void ARSHUD::Text(const FString& Txt, float X, float Y, float Size, const FLinearColor& C, bool bBold, int32 Align, float W, bool bShadow)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_Text_RSHUD");
 	if (!Canvas || Txt.IsEmpty() || C.A <= 0.01f) return;
 	UFont* F = bBold ? FontBold.Get() : Font.Get();
 	if (!F) F = GEngine->GetMediumFont();

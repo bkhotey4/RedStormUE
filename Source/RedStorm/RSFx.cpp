@@ -1,4 +1,5 @@
 ﻿#include "RSFx.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSDefs.h"
 #include "RSGame.h"
@@ -610,6 +611,7 @@ void ARSFx::AddBeam(const FVector& A, const FVector& B, float D, const FString& 
 // ───────────────────────── 更新 ─────────────────────────
 void ARSFx::UpdateFx(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateFx_RSFx");
 	// 彈道
 	for (int32 I = Projs.Num() - 1; I >= 0; --I)
 	{
