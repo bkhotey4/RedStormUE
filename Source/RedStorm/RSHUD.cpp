@@ -109,11 +109,20 @@ void ARSHUD::Frame(float X, float Y, float W, float H, const FLinearColor& C, fl
 void ARSHUD::Line(float X0, float Y0, float X1, float Y1, const FLinearColor& C, float Th)
 {
 	if (!Canvas || C.A <= 0.f) return;
-	FCanvasLineItem L(FVector2D(X0 * S, Y0 * S), FVector2D(X1 * S, Y1 * S));
-	L.SetColor(C);
-	L.LineThickness = FMath::Max(1.f, Th * S);
-	L.BlendMode = SE_BLEND_Translucent;
-	Canvas->DrawItem(L);
+	// 畫成細長四邊形而不是線段：線段在 Canvas 是另一種圖元，會把前後的矩形切成不同批次
+	const FVector2D A(X0, Y0), B(X1, Y1);
+	FVector2D Dir = B - A;
+	const float Len = Dir.Size();
+	if (Len < 1e-4f) return;
+	Dir /= Len;
+	const FVector2D N = FVector2D(-Dir.Y, Dir.X) * (FMath::Max(1.f, Th * S) * 0.5f / S);
+	FCanvasUVTri T1, T2;
+	T1.V0_Pos = (A - N) * S; T1.V1_Pos = (A + N) * S; T1.V2_Pos = (B + N) * S;
+	T2.V0_Pos = (A - N) * S; T2.V1_Pos = (B + N) * S; T2.V2_Pos = (B - N) * S;
+	T1.V0_Color = T1.V1_Color = T1.V2_Color = T2.V0_Color = T2.V1_Color = T2.V2_Color = C;
+	FCanvasTriangleItem TI(TArray<FCanvasUVTri>({ T1, T2 }), GWhiteTexture);
+	TI.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(TI);
 }
 
 void ARSHUD::Tri(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FLinearColor& Col)
@@ -228,10 +237,23 @@ void ARSHUD::Text(const FString& Txt, float X, float Y, float Size, const FLinea
 		DX = Align == 1 ? X + (W - TW) * 0.5f : X + W - TW;
 	}
 	const FSlateFontInfo FI(F, FMath::Max(1, FMath::RoundToInt(Size * S * 0.75f)));
-	FCanvasTextItem TI(FVector2D(DX * S, Y * S), FText::FromString(Txt), FI, C);
+	if (bDeferText) TextQ.Add(FQText{ Txt, FVector2D(DX * S, Y * S), FI, C, bShadow });
+	else DrawTextNow(Txt, FVector2D(DX * S, Y * S), FI, C, bShadow);
+}
+
+void ARSHUD::DrawTextNow(const FString& Txt, const FVector2D& Pos, const FSlateFontInfo& FI, const FLinearColor& C, bool bShadow)
+{
+	FCanvasTextItem TI(Pos, FText::FromString(Txt), FI, C);
 	if (bShadow) TI.EnableShadow(FLinearColor(0.f, 0.f, 0.f, 0.75f * C.A), FVector2D(1.f, 1.f) * FMath::Max(1.f, S));
 	TI.BlendMode = SE_BLEND_Translucent;
 	Canvas->DrawItem(TI);
+}
+
+void ARSHUD::FlushText()
+{
+	if (Canvas)
+		for (const FQText& Q : TextQ) DrawTextNow(Q.Txt, Q.Pos, Q.FI, Q.C, Q.bShadow);
+	TextQ.Reset();
 }
 
 float ARSHUD::TextWrap(const FString& Txt, float X, float Y, float W, float Size, const FLinearColor& C, float LineH, bool bBold, int32 MaxChars)
