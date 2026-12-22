@@ -14,7 +14,8 @@ public class RedStorm : ModuleRules
 			"AudioMixer", "RenderCore",
 			"MediaAssets", "Media",
 			"DeveloperSettings",
-			"ProceduralMeshComponent"
+			"ProceduralMeshComponent",
+			"MeshDescription", "StaticMeshDescription"
 		});
 	}
 }

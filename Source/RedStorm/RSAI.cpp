@@ -1,4 +1,5 @@
 ﻿#include "RSAI.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSDefs.h"
 #include "RSGame.h"
@@ -84,6 +85,7 @@ FVector2D URSAI::EnemyDir() const
 
 void URSAI::Update(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_Update_RSAI");
 	if (!P->bAlive) return;
 	ThinkT -= Dt;
 	RetargetT -= Dt;
@@ -106,6 +108,7 @@ void URSAI::Update(float Dt)
 
 void URSAI::ManageMcv()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_AI_ManageMcv");
 	const bool bHasCy = P->HasRole(TEXT("cy")) || P->CountRole(TEXT("cy")) > 0;
 	for (ARSUnit* U : TArray<ARSUnit*>(Game->Units))
 	{
@@ -155,6 +158,7 @@ FString URSAI::RoleId(const FString& Role) const
 
 void URSAI::ManageBuildings()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_AI_ManageBuildings");
 	if (!P->HasRole(TEXT("cy"))) return;
 	if (P->Queues.FindOrAdd(TEXT("building")).Num() == 0 && P->GetReady(TEXT("building")).IsEmpty())
 	{
@@ -199,6 +203,7 @@ void URSAI::ManageBuildings()
 
 void URSAI::PlaceReady()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_AI_PlaceReady");
 	for (const TCHAR* Cat : { TEXT("building"), TEXT("defense") })
 	{
 		const FString Id = P->GetReady(Cat);
@@ -218,6 +223,7 @@ void URSAI::PlaceReady()
 
 FIntPoint URSAI::FindSpot(const FString& Id) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_AI_FindSpot");
 	const FRSDef& Def = FRSDefs::Get().GetDef(Id);
 	const FIntPoint Sz = Def.Size;
 	const FVector2D BP = BasePos();
@@ -273,6 +279,7 @@ FIntPoint URSAI::FindSpot(const FString& Id) const
 
 void URSAI::ManageWalls()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_AI_ManageWalls");
 	static const float Think[3] = { 1.3f, 1.f, 0.7f };
 	WallT -= Think[FMath::Clamp(Diff, 0, 2)];
 	if (WallT > 0.f) return;
@@ -332,6 +339,7 @@ bool URSAI::MarginFree(FIntPoint TL, FIntPoint Sz) const
 
 void URSAI::ManageProduction()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_AI_ManageProduction");
 	const int32 NRef = P->CountRole(TEXT("ref"));
 	int32 NHarv = 0;
 	for (ARSUnit* U : Game->Units)
@@ -473,6 +481,7 @@ bool URSAI::IsCombat(const ARSUnit* U) const
 
 void URSAI::ManageArmy()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_AI_ManageArmy");
 	AttackGroup.RemoveAll([](const TWeakObjectPtr<ARSUnit>& W) { return !RSAlive(W); });
 	TArray<ARSUnit*> Home;
 	for (ARSUnit* U : Game->Units)
@@ -547,6 +556,7 @@ void URSAI::ManageArmy()
 
 void URSAI::ManageRaid()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_AI_ManageRaid");
 	if (Diff == 0 || bPassive) return;
 	RaidGroup.RemoveAll([](const TWeakObjectPtr<ARSUnit>& W) { return !RSAlive(W); });
 	if (Game->Time < RaidT) return;
@@ -616,6 +626,7 @@ void URSAI::TryGarrison(const TArray<ARSUnit*>& Home)
 
 void URSAI::LaunchAttack(const TArray<ARSUnit*>& Home)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_AI_LaunchAttack");
 	ARSEntity* T = PickTarget(BasePos(), false);
 	if (!T) return;
 	Wave++;
@@ -709,6 +720,7 @@ bool URSAI::EnemyHasDrones() const
 
 void URSAI::ManageSuper()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_AI_ManageSuper");
 	TArray<FString> Kinds = ReadyPowers.Array();
 	for (const FString& Kind : Kinds)
 	{
@@ -771,6 +783,7 @@ void URSAI::ManageSuper()
 
 void URSAI::ManageRepair()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_AI_ManageRepair");
 	if (P->Money < 600.0) return;
 	for (ARSBuilding* B : Game->Buildings)
 		if (B && B->Player == P && !B->bDead && B->Built() && B->Hp < B->MaxHp * 0.6f && !B->bRepairing) B->bRepairing = true;

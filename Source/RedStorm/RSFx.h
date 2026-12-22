@@ -86,6 +86,7 @@ public:
 	void Explosion(const FVector2D& World, float Size, float Z = 0.f);
 	void FireBlast(const FVector2D& World, float Size);
 	void Wake(const FVector2D& World);
+	void TrackDust(const FVector2D& World);   // 車輛行進揚塵（依地表與天氣變色；雨天、水面與柏油路不揚塵）
 	void Coins(const FVector2D& World);
 	void ScanRing(const FVector2D& World, const FLinearColor& C = FLinearColor(0.4f, 0.8f, 1.f));
 	void InfDeath(const FVector2D& World, bool bFried = false);

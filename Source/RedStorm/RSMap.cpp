@@ -1,4 +1,5 @@
 ﻿#include "RSMap.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSGame.h"
 
@@ -807,6 +808,7 @@ TArray<FColor> FRSMap::MakePreview(bool bShowStarts) const
 // ───────────────────────── 礦石 ─────────────────────────
 void FRSMap::Update(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_Update_RSMap");
 	RegrowT += Dt;
 	if (RegrowT <= 6.f) return;
 	RegrowT = 0.f;

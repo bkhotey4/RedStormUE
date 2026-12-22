@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
+#include "Fonts/SlateFontInfo.h"
 #include "RSDefs.h"
 #include "RSHUD.generated.h"
 
@@ -57,9 +58,17 @@ private:
 	void Ring(const FVector2D& C, float R, const FLinearColor& Col, float Th = 1.5f, int32 Seg = 32, float Sy = 1.f);
 	void Star(const FVector2D& C, float R, const FLinearColor& Col);
 	void Tex(UTexture* Tx, float X, float Y, float W, float H, const FLinearColor& Tint = FLinearColor::White);
+	void TexUV(UTexture* Tx, float X, float Y, float W, float H, const FVector2D& UV0, const FVector2D& UV1, const FLinearColor& Tint = FLinearColor::White);
 	float TextW(const FString& Txt, float Size, bool bBold = false);
 	// Align: 0 左, 1 中, 2 右（以 W 為寬）
 	void Text(const FString& Txt, float X, float Y, float Size, const FLinearColor& C, bool bBold = false, int32 Align = 0, float W = 0.f, bool bShadow = true);
+	// 文字延後畫：開啟後 Text() 只排入佇列，FlushText() 時一次畫完。
+	// 這樣矩形與文字不會交錯打斷批次（文字用字型貼圖，矩形用白貼圖）。
+	struct FQText { FString Txt; FVector2D Pos; FSlateFontInfo FI; FLinearColor C; bool bShadow; };
+	TArray<FQText> TextQ;
+	bool bDeferText = false;
+	void FlushText();
+	void DrawTextNow(const FString& Txt, const FVector2D& Pos, const FSlateFontInfo& FI, const FLinearColor& C, bool bShadow);
 	float TextWrap(const FString& Txt, float X, float Y, float W, float Size, const FLinearColor& C, float LineH = 0.f, bool bBold = false, int32 MaxChars = -1);
 	bool Hovered(float X, float Y, float W, float H) const { return M.X >= X && M.Y >= Y && M.X < X + W && M.Y < Y + H; }
 	bool Button(float X, float Y, float W, float H, const FString& Label, float Size = 17.f, bool bEnabled = true, bool bOn = false);
@@ -114,6 +123,13 @@ private:
 	FString HoverItem;
 	bool bMMDrag = false;
 	UPROPERTY() TObjectPtr<UTexture2D> MiniTex = nullptr;
+	// 側欄底圖、圖示底色、掃描線：烘成貼圖，每格各畫一張，不必逐條畫矩形
+	UPROPERTY() TObjectPtr<UTexture2D> SideBgTex = nullptr;
+	UPROPERTY() TObjectPtr<UTexture2D> CameoBgTex[2] = { nullptr, nullptr };
+	UPROPERTY() TObjectPtr<UTexture2D> ScanTex = nullptr;
+	uint32 SideBgKey = 0;
+	UTexture2D* MakeTex(int32 W, int32 H, const TArray<FColor>& Px);
+	void DrawSidebarBg(float X0, float H);
 	TArray<FColor> MiniBase;
 	float MiniT = 0.f;
 	float FpsT = 0.f, FpsShow = 60.f;
@@ -127,7 +143,7 @@ private:
 	void DrawGroundCircle(ARSGame* G, const FVector2D& C, float R, const FLinearColor& Col, float Th = 2.f);
 	void DrawTop(ARSGame* G);
 	void DrawSidebar(ARSGame* G);
-	void DrawCameo(ARSGame* G, float X, float Y, const FString& Id);
+	void DrawCameo(ARSGame* G, float X, float Y, const FString& Id, int32 Phase);
 	void DrawTooltip(ARSGame* G, const FString& Id, float Y);
 	void DrawMinimap(ARSGame* G, float X, float Y, float W, float H);
 	void UpdateMinimap(ARSGame* G);

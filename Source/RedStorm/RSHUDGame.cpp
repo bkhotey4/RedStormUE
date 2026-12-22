@@ -1,5 +1,6 @@
 ﻿// ARSHUD：遊戲中介面（建造欄、雷達、上方資訊、世界疊加、各種面板）
 #include "RSHUD.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSDefs.h"
 #include "RSGlobals.h"
@@ -32,6 +33,7 @@ FLinearColor ARSHUD::HpColor(float R) const
 
 void ARSHUD::DrawGame()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawGame_RSHUD");
 	ARSGame* G = Game();
 	if (!G || !G->Human) return;
 	FpsFrames++;
@@ -53,8 +55,12 @@ void ARSHUD::DrawGame()
 		if (!G->CineLabel.IsEmpty()) Text(G->CineLabel, VS.X * 0.5f - G->CineLabel.Len() * 10.f, VS.Y - Bar * 0.5f - 12, 20, FLinearColor(1.f, 0.9f, 0.6f));
 		return;
 	}
+	// 這三區的文字都排到各區最後才畫（見 FlushText）
+	bDeferText = true;
 	DrawWorldOverlay(G);
+	FlushText();
 	DrawTop(G);
+	FlushText();
 	// 側欄先處理點擊（在面板之前，面板開啟時會遮住）
 	const bool bModal = IsModalOpen() || G->bHelpPanel;
 	if (bModal)
@@ -68,6 +74,8 @@ void ARSHUD::DrawGame()
 	{
 		DrawSidebar(G);
 	}
+	FlushText();
+	bDeferText = false;
 	if (G->bGameOver) DrawEndPanel(G);
 	else if (G->bSavePanel) DrawSavePanel(G);
 	else if (G->bDiploPanel) DrawDiploPanel(G);
@@ -88,6 +96,7 @@ void ARSHUD::DrawHpBar(float CX, float Y, float W, float R, int32 Segs, const FL
 
 void ARSHUD::DrawUnitBox(ARSEntity* E, const FLinearColor& Col, bool bHp)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawUnitBox_RSHUD");
 	ARSGame* G = Game();
 	if (ARSBuilding* B = Cast<ARSBuilding>(E))
 	{
@@ -156,6 +165,7 @@ void ARSHUD::DrawGroundCircle(ARSGame* G, const FVector2D& C, float R, const FLi
 
 void ARSHUD::DrawWorldOverlay(ARSGame* G)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawWorldOverlay_RSHUD");
 	URSPlayer* Human = G->Human;
 	// 指令標記
 	for (const FRSMarker& Mk : G->Markers)
@@ -345,6 +355,7 @@ void ARSHUD::DrawWorldOverlay(ARSGame* G)
 // ───────────────────────── 上方資訊 ─────────────────────────
 void ARSHUD::DrawTop(ARSGame* G)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawTop_RSHUD");
 	URSPlayer* Human = G->Human;
 	const FRSDefs& D = FRSDefs::Get();
 	FString Info = RS::MMSS(G->Time);
@@ -505,6 +516,7 @@ FVector2D ARSHUD::MMToWorld(ARSGame* G, const FVector2D& P) const
 
 void ARSHUD::UpdateMinimap(ARSGame* G)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateMinimap_RSHUD");
 	const int32 W = G->W, H = G->H;
 	if (MiniBase.Num() != W * H) MiniBase = G->Map->MakePreview(false);
 	if (!MiniTex || MiniTex->GetSizeX() != W)
@@ -546,6 +558,7 @@ void ARSHUD::UpdateMinimap(ARSGame* G)
 
 void ARSHUD::DrawMinimap(ARSGame* G, float X, float Y, float W, float H)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawMinimap_RSHUD");
 	URSPlayer* Human = G->Human;
 	const bool bHacked = G->Time < Human->RadarJamUntil;
 	const bool bRadar = Human->HasRole(TEXT("radar")) && !Human->bLowPower && !bHacked;
@@ -603,7 +616,9 @@ void ARSHUD::DrawMinimap(ARSGame* G, float X, float Y, float W, float H)
 		const FVector2D Dd = RS::FromAngle(SA - I * 0.05f) * 100.f;
 		Line(CC.X, CC.Y, CC.X + Dd.X, CC.Y + Dd.Y * 0.6f, RS::WithA(Accent, 0.22f - I * 0.018f), 2.f);
 	}
-	for (float SY = Y; SY < Y + H; SY += 3.f) Rect(X, SY, W, 1, FLinearColor(0, 0, 0, 0.12f));
+	// 掃描線：每 3 單位一條，用 1×3 的貼圖重複貼
+	if (!ScanTex) ScanTex = MakeTex(1, 3, { FColor(0, 0, 0, 31), FColor(0, 0, 0, 0), FColor(0, 0, 0, 0) });
+	TexUV(ScanTex, X, Y, W, H, FVector2D(0, 0), FVector2D(1, H / 3.f));
 	for (const FRSPing& Pg : G->Pings)
 	{
 		const FVector2D PP = WorldToMM(G, Pg.P);
@@ -672,37 +687,56 @@ static FVector2D RectRay(const FVector2D& C, float A, float X0, float Y0, float 
 	return C + Dd * Tm;
 }
 
-void ARSHUD::DrawCameo(ARSGame* G, float X, float Y, const FString& Id)
+void ARSHUD::DrawCameo(ARSGame* G, float X, float Y, const FString& Id, int32 Phase)
 {
+	// 分四個階段畫，側欄對每個階段把所有圖示各跑一遍，
+	// 同一種貼圖的東西才會連在一起：0 底色　1 圖示　2 標籤　3 遮罩、進度與外框
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawCameo_RSHUD");
 	URSPlayer* Human = G->Human;
 	const FRSDef& Def = FRSDefs::Get().GetDef(Id);
+	if (Phase == 0)
+	{
+		// 底色漸層：8 階，做成 1×8 的貼圖一次畫完
+		const int32 FI = Def.Faction == TEXT("soviet") ? 1 : 0;
+		if (!CameoBgTex[FI])
+		{
+			TArray<FColor> Px;
+			for (int32 I = 0; I < 8; ++I)
+				Px.Add((FI == 1 ? FMath::Lerp(FLinearColor(0.3f, 0.2f, 0.18f), FLinearColor(0.08f, 0.06f, 0.06f), I / 8.f)
+					: FMath::Lerp(FLinearColor(0.2f, 0.25f, 0.3f), FLinearColor(0.06f, 0.07f, 0.09f), I / 8.f)).ToFColor(true));
+			CameoBgTex[FI] = MakeTex(1, 8, Px);
+		}
+		Tex(CameoBgTex[FI], X, Y, CW, CH + 1);
+		return;
+	}
+	if (Phase == 1)
+	{
+		if (UTexture2D* Cm = Cameo(Id))
+		{
+			const float DW = CW - 4, DH = DW * 200.f / 272.f;
+			Tex(Cm, X + 2, Y, DW, DH);
+			if (UTexture2D* Tm = Cameo(Id + TEXT("_team"))) Tex(Tm, X + 2, Y, DW, DH, Human->Color);
+		}
+		else
+		{
+			Text(Def.Name.Left(2), X, Y + 20, 30, RS::WithA(Human->Color, 0.6f), true, 1, CW);
+		}
+		return;
+	}
+	if (Phase == 2)
+	{
+		Rect(X, Y + CH - 18, CW, 18, FLinearColor(0, 0, 0, 0.62f));
+		Text(Def.Name, X + 4, Y + CH - 17, 13, FLinearColor(0.95f, 0.95f, 0.9f));
+		Rect(X + CW - 52, Y, 52, 16, FLinearColor(0, 0, 0, 0.45f));
+		Text(FString::Printf(TEXT("$%d"), int32(Human->CostOf(Id))), X, Y, 12, FLinearColor(1.f, 0.85f, 0.3f), true, 2, CW - 4);
+		return;
+	}
 	const bool bOk = Human->CanBuild(Id);
-	const FString Missing = Human->MissingReq(Id);
-	const FString Cat = URSPlayer::QueueCat(Def);
-	const bool bReady = Human->GetReady(Cat) == Id;
-	for (int32 I = 0; I < 8; ++I)
-	{
-		const FLinearColor C = Def.Faction == TEXT("soviet") ? FMath::Lerp(FLinearColor(0.3f, 0.2f, 0.18f), FLinearColor(0.08f, 0.06f, 0.06f), I / 8.f)
-			: FMath::Lerp(FLinearColor(0.2f, 0.25f, 0.3f), FLinearColor(0.06f, 0.07f, 0.09f), I / 8.f);
-		Rect(X, Y + CH * I / 8.f, CW, CH / 8.f + 1, C);
-	}
-	if (UTexture2D* Cm = Cameo(Id))
-	{
-		const float DW = CW - 4, DH = DW * 200.f / 272.f;
-		Tex(Cm, X + 2, Y, DW, DH);
-		if (UTexture2D* Tm = Cameo(Id + TEXT("_team"))) Tex(Tm, X + 2, Y, DW, DH, Human->Color);
-	}
-	else
-	{
-		Text(Def.Name.Left(2), X, Y + 20, 30, RS::WithA(Human->Color, 0.6f), true, 1, CW);
-	}
-	Rect(X, Y + CH - 18, CW, 18, FLinearColor(0, 0, 0, 0.62f));
-	Text(Def.Name, X + 4, Y + CH - 17, 13, FLinearColor(0.95f, 0.95f, 0.9f));
-	Rect(X + CW - 52, Y, 52, 16, FLinearColor(0, 0, 0, 0.45f));
-	Text(FString::Printf(TEXT("$%d"), int32(Human->CostOf(Id))), X, Y, 12, FLinearColor(1.f, 0.85f, 0.3f), true, 2, CW - 4);
+	const bool bReady = Human->GetReady(URSPlayer::QueueCat(Def)) == Id;
 	const float Prog = Human->ProgressOf(Id);
 	if (!bOk && !bReady && Prog < 0.f)
 	{
+		const FString Missing = Human->MissingReq(Id);
 		Rect(X, Y, CW, CH, FLinearColor(0, 0, 0, 0.62f));
 		if (!Missing.IsEmpty()) Text(TEXT("需要") + Missing, X, Y + CH * 0.5f - 8, 12, FLinearColor(1.f, 0.5f, 0.4f), false, 1, CW);
 		else if (Def.Limit > 0 && Human->CountType(Id) >= Def.Limit) Text(TEXT("已達上限"), X, Y + CH * 0.5f - 8, 12, FLinearColor(1.f, 0.7f, 0.4f), false, 1, CW);
@@ -819,16 +853,55 @@ void ARSHUD::PressPower(ARSGame* G, const FString& K)
 	}
 }
 
+// 側欄底圖（漸層、格線、左緣亮邊）共約 95 個矩形，內容固定，
+// 所以依目前像素大小烘成一張貼圖；視窗大小或主色改變時才重烘。
+void ARSHUD::DrawSidebarBg(float X0, float H)
+{
+	const int32 BX = FMath::RoundToInt(X0 * S);
+	const int32 Wp = FMath::RoundToInt((X0 + SW) * S) - BX, Hp = FMath::RoundToInt(H * S);
+	if (Wp <= 0 || Hp <= 0 || Wp > 4096 || Hp > 8192) return;
+	const uint32 Key = HashCombine(HashCombine(uint32(Wp), uint32(Hp)), HashCombine(GetTypeHash(S), Accent.ToFColor(true).DWColor()));
+	if (!SideBgTex || Key != SideBgKey)
+	{
+		SideBgKey = Key;
+		TArray<FVector3f> Buf;
+		Buf.Init(FVector3f::ZeroVector, Wp * Hp);
+		// 與 Rect() 相同的涵蓋範圍與混色（在輸出色彩空間內做半透明混合）
+		auto Fill = [&](float RX, float RY, float RW, float RH, const FLinearColor& C)
+		{
+			const int32 PX0 = FMath::Clamp(FMath::RoundToInt(RX * S) - BX, 0, Wp), PX1 = FMath::Clamp(FMath::RoundToInt((RX + RW) * S) - BX, 0, Wp);
+			const int32 PY0 = FMath::Clamp(FMath::RoundToInt(RY * S), 0, Hp), PY1 = FMath::Clamp(FMath::RoundToInt((RY + RH) * S), 0, Hp);
+			const FColor E = C.ToFColor(true);
+			const FVector3f Src(E.R, E.G, E.B);
+			const float A = FMath::Clamp(C.A, 0.f, 1.f);
+			for (int32 PY = PY0; PY < PY1; ++PY)
+				for (int32 PX = PX0; PX < PX1; ++PX)
+				{
+					FVector3f& D = Buf[PY * Wp + PX];
+					D += (Src - D) * A;
+				}
+		};
+		for (int32 I = 0; I < 16; ++I)
+			Fill(X0, H * I / 16.f, SW, H / 16.f + 1, FMath::Lerp(FLinearColor(0.06f, 0.08f, 0.1f), FLinearColor(0.025f, 0.03f, 0.04f), I / 16.f));
+		for (float GY = 0; GY < H; GY += 16.f) Fill(X0 + 4, GY, SW, 1, RS::WithA(Accent, 0.06f));
+		for (float GX = 4; GX < SW; GX += 16.f) Fill(X0 + GX, 0, 1, H, RS::WithA(Accent, 0.06f));
+		for (int32 K = 0; K < 6; ++K) Fill(X0 + K, 0, 1, H, RS::WithA(Accent, 0.5f - K * 0.08f));
+		TArray<FColor> Px;
+		Px.SetNumUninitialized(Wp * Hp);
+		for (int32 I = 0; I < Wp * Hp; ++I)
+			Px[I] = FColor(uint8(FMath::RoundToInt(Buf[I].X)), uint8(FMath::RoundToInt(Buf[I].Y)), uint8(FMath::RoundToInt(Buf[I].Z)), 255);
+		SideBgTex = MakeTex(Wp, Hp, Px);
+	}
+	Tex(SideBgTex, BX / S, 0, Wp / S, Hp / S);
+}
+
 void ARSHUD::DrawSidebar(ARSGame* G)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawSidebar_RSHUD");
 	URSPlayer* Human = G->Human;
 	const float X0 = VS.X - SW;
 	const float H = VS.Y;
-	for (int32 I = 0; I < 16; ++I)
-		Rect(X0, H * I / 16.f, SW, H / 16.f + 1, FMath::Lerp(FLinearColor(0.06f, 0.08f, 0.1f), FLinearColor(0.025f, 0.03f, 0.04f), I / 16.f));
-	for (float GY = 0; GY < H; GY += 16.f) Rect(X0 + 4, GY, SW, 1, RS::WithA(Accent, 0.06f));
-	for (float GX = 4; GX < SW; GX += 16.f) Rect(X0 + GX, 0, 1, H, RS::WithA(Accent, 0.06f));
-	for (int32 K = 0; K < 6; ++K) Rect(X0 + K, 0, 1, H, RS::WithA(Accent, 0.5f - K * 0.08f));
+	DrawSidebarBg(X0, H);
 	const float PY = FMath::Fmod(T * 180.f, H + 200.f) - 100.f;
 	Rect(X0 + 1, PY, 2, 80, FLinearColor(1, 1, 1, 0.7f));
 	// 資金
@@ -882,14 +955,23 @@ void ARSHUD::DrawSidebar(ARSGame* G)
 		Scroll[Tab] = FMath::Clamp(Scroll[Tab] - int32(Wheel), 0, FMath::Max(0, TotalRows - MaxRows));
 		Wheel = 0.f;
 	}
-	HoverItem.Empty();
 	const int32 Start = Scroll[Tab] * 2;
+	// 圖示分階段畫（見 DrawCameo）。標籤文字要在遮罩之前落到畫面上，所以第 2 階段後先出清文字。
+	for (int32 Phase = 0; Phase < 4; ++Phase)
+	{
+		for (int32 K = Start; K < FMath::Min(Items.Num(), Start + MaxRows * 2); ++K)
+		{
+			const int32 Idx = K - Start;
+			DrawCameo(G, GX + (Idx % 2) * (CW + 4), GY0 + (Idx / 2) * (CH + 4), Items[K], Phase);
+		}
+		if (Phase == 2) FlushText();
+	}
+	HoverItem.Empty();
 	for (int32 K = Start; K < FMath::Min(Items.Num(), Start + MaxRows * 2); ++K)
 	{
 		const int32 Idx = K - Start;
 		const float CX = GX + (Idx % 2) * (CW + 4), CY = GY0 + (Idx / 2) * (CH + 4);
 		if (Hovered(CX, CY, CW, CH)) HoverItem = Items[K];
-		DrawCameo(G, CX, CY, Items[K]);
 		if (Hovered(CX, CY, CW, CH))
 		{
 			if (bClick)
@@ -943,7 +1025,11 @@ void ARSHUD::DrawSidebar(ARSGame* G)
 		G->PlaceId.Empty();
 	}
 	if (Button(GX, BY + 34, CW * 2 + 4, 30, TEXT("選單 (Esc)"), 14)) G->bPausePanel = !G->bPausePanel;
-	if (!HoverItem.IsEmpty()) DrawTooltip(G, HoverItem, M.Y);
+	if (!HoverItem.IsEmpty())
+	{
+		FlushText();   // 提示框要蓋在側欄文字上面
+		DrawTooltip(G, HoverItem, M.Y);
+	}
 }
 
 // ───────────────────────── 面板 ─────────────────────────

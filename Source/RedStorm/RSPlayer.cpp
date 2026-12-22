@@ -1,4 +1,5 @@
 ﻿#include "RSPlayer.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSDefs.h"
 #include "RSGame.h"
@@ -269,6 +270,7 @@ bool URSPlayer::Sanctioned() const
 
 void URSPlayer::Update(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_Update_RSPlayer");
 	if (bNeutral || !bAlive) return;
 	const FRSDefs& D = FRSDefs::Get();
 	RecalcPower();

@@ -1,4 +1,5 @@
 ﻿#include "RSFx.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSDefs.h"
 #include "RSGame.h"
@@ -65,7 +66,20 @@ float ARSFx::TargetZ(const ARSEntity* T) const
 
 UStaticMeshComponent* ARSFx::Acquire(UStaticMesh* Mesh, const FLinearColor& C, bool bGlow)
 {
+	// 特效零件用完不隱藏，只是縮小移到地底（見 Release）。隱藏再顯示、換網格、換材質
+	// 都會讓引擎把整個繪製代理拆掉重建，戰鬥中每格十幾次；所以優先找網格與材質都相同的來重用。
+	UMaterialInterface* Mt = RSV::Mat(C, bGlow);
 	UStaticMeshComponent* M = nullptr;
+	for (int32 I = Free.Num() - 1, Lo = FMath::Max(0, Free.Num() - 64); I >= Lo; --I)
+	{
+		UStaticMeshComponent* X = Free[I];
+		if (IsValid(X) && X->GetStaticMesh() == Mesh && X->GetMaterial(0) == Mt)
+		{
+			M = X;
+			Free.RemoveAtSwap(I);
+			break;
+		}
+	}
 	while (Free.Num() > 0 && !M)
 	{
 		M = Free.Pop();
@@ -77,21 +91,44 @@ UStaticMeshComponent* ARSFx::Acquire(UStaticMesh* Mesh, const FLinearColor& C, b
 		M->SetupAttachment(RootScene);
 		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		M->SetCastShadow(false);
+		// 粒子與彈道一直在動，不放進距離場場景（否則每格都要重傳距離場物件資料）
+		M->bAffectDistanceFieldLighting = false;
+		M->bAffectDynamicIndirectLighting = false;
 		M->SetMobility(EComponentMobility::Movable);
 		M->RegisterComponent();
 		Pool.Add(M);
 	}
 	if (M->GetStaticMesh() != Mesh) M->SetStaticMesh(Mesh);
-	RSV::SetColor(M, C, bGlow);
-	M->SetVisibility(true);
+	if (M->GetMaterial(0) != Mt) RSV::SetColor(M, C, bGlow);
+	if (!M->IsVisible()) M->SetVisibility(true);
 	return M;
 }
 
 void ARSFx::Release(UStaticMeshComponent* C)
 {
 	if (!C) return;
-	C->SetVisibility(false);
+	C->SetWorldTransform(FTransform(FQuat::Identity, FVector(0.f, 0.f, -20000.f), FVector(0.001f)));
 	Free.Add(C);
+}
+
+void ARSFx::TrackDust(const FVector2D& World)
+{
+	// 揚塵只是裝飾：粒子池用到六成以上就讓給爆炸、煙霧
+	if (Parts.Num() >= MAX_PARTS * 6 / 10 || !Game || !Game->Map) return;
+	if (Game->Weather == 1) return;
+	const FRSMap& M = *Game->Map;
+	const int32 X = FMath::FloorToInt(World.X), Y = FMath::FloorToInt(World.Y);
+	if (!M.Inb(X, Y)) return;
+	const uint8 T = M.Terrain[M.Idx(X, Y)];
+	if (T == FRSMap::T_WATER || T == FRSMap::T_ROAD) return;
+	FLinearColor C(0.55f, 0.48f, 0.38f);
+	float A = 1.f;
+	if (M.Theme == TEXT("desert")) { C = FLinearColor(0.78f, 0.68f, 0.5f); A = 1.4f; }
+	else if (M.Theme == TEXT("snow")) { C = FLinearColor(0.92f, 0.94f, 0.97f); A = 1.1f; }
+	else if (T == FRSMap::T_BASE) A = 0.6f;   // 草地：淡一點
+	if (T == FRSMap::T_DIRT) A *= 1.25f;
+	AddPart(S(World, 3.f) + FVector(RS::Rand(-8, 8), RS::Rand(-8, 8), 0), FVector(RS::Rand(-10, 10), RS::Rand(-10, 10), RS::Rand(8, 18)),
+		7.f * A, 30.f * A, C, 1.1f, 0.f, true);
 }
 
 void ARSFx::AddPart(const FVector& P, const FVector& V, float S0, float S1, const FLinearColor& C, float D, float G, bool bSmoke, float Delay, bool bFlat)
@@ -590,6 +627,7 @@ void ARSFx::AddBeam(const FVector& A, const FVector& B, float D, const FString& 
 // ───────────────────────── 更新 ─────────────────────────
 void ARSFx::UpdateFx(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateFx_RSFx");
 	// 彈道
 	for (int32 I = Projs.Num() - 1; I >= 0; --I)
 	{
@@ -657,9 +695,9 @@ void ARSFx::UpdateFx(float Dt)
 		const float F = Pt.T / Pt.D;
 		float Sz = FMath::Lerp(Pt.S0, Pt.S1, F);
 		if (F > 0.55f) Sz *= FMath::Max(0.f, (1.f - F) / 0.45f);
-		Pt.Mesh->SetWorldLocation(Pt.P);
-		if (Pt.bFlat) Pt.Mesh->SetWorldScale3D(FVector(Sz / 100.f, Sz / 100.f, 0.015f));
-		else Pt.Mesh->SetWorldScale3D(FVector(FMath::Max(0.001f, Sz / 100.f)));
+		// 位置與大小一次設定，少一次變換更新
+		Pt.Mesh->SetWorldTransform(FTransform(Pt.Mesh->GetComponentQuat(), Pt.P,
+			Pt.bFlat ? FVector(Sz / 100.f, Sz / 100.f, 0.015f) : FVector(FMath::Max(0.001f, Sz / 100.f))));
 	}
 	// 光束
 	for (int32 I = Beams.Num() - 1; I >= 0; --I)

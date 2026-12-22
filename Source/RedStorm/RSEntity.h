@@ -10,6 +10,7 @@ class ARSGame;
 class URSPlayer;
 class UStaticMeshComponent;
 class UPointLightComponent;
+class USpotLightComponent;
 
 UCLASS(Abstract)
 class REDSTORM_API ARSEntity : public AActor
@@ -46,6 +47,7 @@ public:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> TeamParts;
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Limbs;
 	UPROPERTY() TObjectPtr<UPointLightComponent> NightLight = nullptr;   // 建築夜間照明   // 步兵雙腿（走路動畫）
+	UPROPERTY() TObjectPtr<USpotLightComponent> HeadLight = nullptr;   // 車輛夜間車燈（由 ARSGame 只開鏡頭附近的幾盞）
 	TArray<float> TeamShade;       // 每個隊伍色零件的明暗（<0 變暗，>0 變亮）
 	float VisualTop = 50.f;        // 頭頂高度（血條位置）
 	float PickRadius = 40.f;       // 點選半徑（uu）

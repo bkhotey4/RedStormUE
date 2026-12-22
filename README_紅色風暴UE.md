@@ -14,6 +14,9 @@
 4. `自動測試_RedStorm.bat`：自動編譯，然後無人操作跑一輪（片頭 → 選單 → 4 倍速遭遇戰 → 存檔/讀檔 → 任務一簡報與開場），
    截圖存到 `Saved/AutoTest/`，紀錄在 `Saved/Logs/RedStorm.log`（搜尋 AUTOTEST）。
 5. `外觀展示_RedStorm.bat`：把全部建築與（非艦艇）單位擺在地圖上，自動拍 12 張外觀截圖到 `Saved/AutoTest/`（g00～g11）。
+6. 效能量測：執行檔加上 `-game -RSPerf`（可再加 `-RenderOffScreen -nosound` 在背景跑、`-RSPerfSecs=秒數`、`-RSPerfMap=地圖編號`），
+   會以固定種子跑一場 3 個敵人的 4 倍速自動對戰，每 15 秒在 `Saved/Logs/RedStorm.log` 記一行 `PERF`（平均影格時間、最慢 1%、遊戲 / 繪製執行緒 / GPU 時間）。
+   加 `-RSNoMerge` 可關閉模型零件合併，用來比較。
 
 > 編譯環境備註：UE 5.4 搭配 VS 2022 的 MSVC 14.44（非官方首選 14.38）。為相容已在 Target.cs 加入
 > `/wd4668 /wd4067` 與強制引入 `Source/RSMsvcCompat.h`，並關閉 PCH；路徑含中文，所以 bat 會用 `subst R:` 對應資料夾。

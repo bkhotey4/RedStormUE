@@ -1,4 +1,5 @@
 ﻿#include "RSTerrain.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSGame.h"
 #include "RSMap.h"
@@ -1012,6 +1013,7 @@ void ARSTerrain::RebuildOre()
 
 void ARSTerrain::UpdateTerrain(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateTerrain_RSTerrain");
 	OreT -= Dt;
 	if (OreT <= 0.f && Game && Game->Map.IsValid() && Game->Map->bOreDirty)
 	{

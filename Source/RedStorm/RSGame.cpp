@@ -1,4 +1,5 @@
 ﻿#include "RSGame.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSPlayer.h"
 #include "RSUnit.h"
@@ -24,6 +25,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/PlayerController.h"
 
@@ -314,6 +316,7 @@ void ARSGame::SpawnStart(URSPlayer* P)
 // ───────────────────────── 生成 / 建築 ─────────────────────────
 ARSUnit* ARSGame::SpawnUnit(URSPlayer* P, const FString& Id, const FVector2D& At)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_SpawnUnit");
 	if (!FRSDefs::Get().Units.Contains(Id) || !P) return nullptr;
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -357,9 +360,11 @@ bool ARSGame::CanPlace(const FString& Id, FIntPoint TL, URSPlayer* P, const ARSU
 			if (!CellBuildable(Id, X, Y)) return false;
 	for (ARSUnit* U : Units)
 	{
-		if (!U || U == Ignore || U->bDead || U->UKind == TEXT("air")) continue;
+		// 先做便宜的位置比較，落在範圍內才比字串（AI 找海軍建築位置時這裡會被呼叫上千次）
+		if (!U || U == Ignore || U->bDead) continue;
 		if (U->Pos.X > TL.X - 0.1f && U->Pos.X < TL.X + Sz.X + 0.1f && U->Pos.Y > TL.Y - 0.1f && U->Pos.Y < TL.Y + Sz.Y + 0.1f)
 		{
+			if (U->UKind == TEXT("air")) continue;
 			if (U->Player != P || (U->UKind == TEXT("veh") && U->bMoving)) return false;
 		}
 	}
@@ -382,6 +387,7 @@ bool ARSGame::NearOwn(FIntPoint TL, FIntPoint Sz, URSPlayer* P, int32 Extra) con
 
 ARSBuilding* ARSGame::PlaceBuilding(URSPlayer* P, const FString& Id, FIntPoint TL, bool bInstant)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_PlaceBuilding");
 	if (!FRSDefs::Get().Buildings.Contains(Id) || !P) return nullptr;
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -657,6 +663,7 @@ FIntPoint ARSGame::NearestWater(FIntPoint C, int32 MaxR) const
 
 TArray<FVector2D> ARSGame::FindPath(const FVector2D& From, const FVector2D& To, bool bWater)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_FindPath");
 	TArray<FVector2D> Out;
 	FRSGridPath& Grid = bWater ? AstarW : Astar;
 	FIntPoint A(FMath::Clamp(FMath::FloorToInt(From.X), 0, W - 1), FMath::Clamp(FMath::FloorToInt(From.Y), 0, H - 1));
@@ -694,6 +701,7 @@ TArray<FVector2D> ARSGame::FindPath(const FVector2D& From, const FVector2D& To, 
 
 void ARSGame::RebuildBuckets()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_RebuildBuckets");
 	Buckets.Reset();
 	for (ARSUnit* U : Units)
 	{
@@ -712,15 +720,20 @@ void ARSGame::Neighbors(const FVector2D& P, TArray<ARSUnit*>& Out) const
 
 ARSEntity* ARSGame::FindTarget(const ARSEntity* Ent, const FRSWeapon& Wp, float Rng, bool bPreferUnits, bool bAirOnly) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_FindTarget");
 	ARSEntity* Best = nullptr;
 	float BestS = 1e9f;
 	const FRSDefs& D = FRSDefs::Get();
 	const FVector2D MP = Ent->Pos;
 	const float MinR = Wp.MinRange;
 	const ARSUnit* EU = Cast<ARSUnit>(Ent);
+	// 每個單位每 0.4 秒左右就掃一次全部單位與建築：先用最便宜的距離平方排除射程外的目標，
+	// 再做外交判斷與彈頭表查詢（兩層字串 TMap），大軍團時省下大部分成本
+	const float RngSq = Rng * Rng;
 	for (ARSUnit* U : Units)
 	{
-		if (!U || U->bDead || !Ent->Player->IsEnemyOf(U->Player)) continue;
+		if (!U || U->bDead || FVector2D::DistSquared(MP, U->Pos) > RngSq) continue;
+		if (!Ent->Player->IsEnemyOf(U->Player)) continue;
 		if (U->Def->bSpy)
 		{
 			if (!EU || EU->UKind != TEXT("inf") || FVector2D::Distance(MP, U->Pos) > 2.2f) continue;
@@ -747,13 +760,15 @@ ARSEntity* ARSGame::FindTarget(const ARSEntity* Ent, const FRSWeapon& Wp, float 
 		}
 	}
 	if (bAirOnly || Wp.bAirOnly) return Best;
+	const float BldEff = D.WarheadMult(Wp.Wh, TEXT("bld"));
+	if (BldEff < 0.02f) return Best;
 	for (ARSBuilding* B : Buildings)
 	{
-		if (!B || B->bDead || !Ent->Player->IsEnemyOf(B->Player) || B->Def->bWall) continue;
-		const float Eff = D.WarheadMult(Wp.Wh, TEXT("bld"));
-		if (Eff < 0.02f) continue;
+		if (!B || B->bDead || B->Def->bWall) continue;
 		const float Dd = B->DistTo(MP);
 		if (Dd > Rng || Dd < MinR) continue;
+		if (!Ent->Player->IsEnemyOf(B->Player)) continue;
+		const float Eff = BldEff;
 		float S = Dd + 1.5f - Eff;
 		if (B->HasWeapon()) S -= 3.f;
 		if (bPreferUnits) S += 6.f;
@@ -1715,6 +1730,7 @@ void ARSGame::UpdateCrates(float Dt)
 
 void ARSGame::UpdateCrateVisuals(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateCrateVisuals");
 	for (FRSCrate& C : Crates)
 	{
 		C.T += Dt;
@@ -1783,6 +1799,7 @@ void ARSGame::DroneDetonate(ARSUnit* U, ARSEntity* T)
 
 void ARSGame::UpdateEw(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateEw");
 	EwT -= Dt;
 	if (EwT > 0.f) return;
 	EwT = 0.25f;
@@ -1875,6 +1892,7 @@ void ARSGame::RevealAllNow()
 
 void ARSGame::UpdateVisibility()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateVisibility");
 	for (ARSUnit* U : Units)
 	{
 		if (!U || U->bDead) continue;
@@ -1929,8 +1947,21 @@ void ARSGame::Tick(float DeltaSeconds)
 	}
 	// 外觀更新（暫停時也維持鏡頭與畫面）
 	const float VDt = (bPaused || bGameOver || bModal) ? 0.f : FMath::Min(DeltaSeconds, 0.05f) * Speed;
-	for (ARSUnit* U : Units)
-		if (U && !U->bDead && U->bShown) U->UpdateVisual(VDt);
+	// 鏡頭照不到的遠處單位每 4 格才更新一次外觀（各單位錯開），省下大部分的變換更新；
+	// 範圍比畫面大一圈，鏡頭移過去之前就已恢復每格更新
+	{
+		const FVector Focus = Cam ? Cam->GetFocusWorld() : FVector::ZeroVector;
+		const float Near = Cam ? 3600.f / FMath::Clamp(Cam->Zoom, 0.4f, 2.5f) * 1.6f + 800.f : 1e9f;
+		const float NearSq = Near * Near;
+		const uint32 Phase = uint32(GFrameCounter);
+		for (ARSUnit* U : Units)
+		{
+			if (!U || U->bDead || !U->bShown) continue;
+			const float DX = U->Pos.X * RS_CELL - Focus.X, DY = U->Pos.Y * RS_CELL - Focus.Y;
+			if (DX * DX + DY * DY <= NearSq) U->UpdateVisual(VDt);
+			else if (((Phase + uint32(U->EntId)) & 3u) == 0u) U->UpdateVisual(VDt * 4.f);
+		}
+	}
 	for (ARSBuilding* B : Buildings)
 		if (B && !B->bDead) B->UpdateVisual(VDt);
 	UpdateCrateVisuals(VDt);
@@ -1948,6 +1979,7 @@ void ARSGame::Tick(float DeltaSeconds)
 
 void ARSGame::Step(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_Step");
 	Time += Dt;
 	RebuildBuckets();
 	for (URSPlayer* P : Players) P->Update(Dt);
@@ -1992,6 +2024,7 @@ void ARSGame::Step(float Dt)
 
 void ARSGame::CheckVictory()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_CheckVictory");
 	for (URSPlayer* P : Players)
 	{
 		if (P->bNeutral || !P->bAlive) continue;
@@ -2068,6 +2101,7 @@ FString ARSGame::EnvLabel() const
 
 void ARSGame::UpdateEnvironment(float Dt, float VDt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateEnvironment");
 	// 一天 = 10 分鐘遊戲時間
 	Tod = FMath::Fmod(Tod + Dt / 600.f, 1.f);
 	const float Ang = (Tod - 0.25f) * 2.f * PI;
@@ -2137,6 +2171,27 @@ void ARSGame::UpdateEnvironment(float Dt, float VDt)
 			const bool bOn = bNight && B->bShown && FVector::DistXY(B->GetActorLocation(), Focus) < Reach;
 			if (bOn) B->NightLight->SetIntensity(Darkness * 14.f);
 			if (B->NightLight->IsVisible() != bOn) B->NightLight->SetVisibility(bOn);
+		}
+		// 車燈：入夜後只開鏡頭附近最近的幾台車（每盞都是即時光源，數量要設上限）
+		static constexpr int32 MAX_HEADLIGHTS = 12;   // 每盞會動的燈每格約 0.04 ms（繪製執行緒）
+		TArray<TPair<float, ARSUnit*>> Cand;
+		for (ARSUnit* U : Units)
+		{
+			if (!U || !U->HeadLight) continue;
+			if (bNight && Darkness > 0.25f && !U->bDead && U->bShown)
+			{
+				const float D = FVector2D::Distance(U->Pos * RS_CELL, FVector2D(Focus.X, Focus.Y));
+				if (D < Reach) { Cand.Add(TPair<float, ARSUnit*>(D, U)); continue; }
+			}
+			if (U->HeadLight->IsVisible()) U->HeadLight->SetVisibility(false);
+		}
+		Cand.Sort([](const TPair<float, ARSUnit*>& A, const TPair<float, ARSUnit*>& B2) { return A.Key < B2.Key; });
+		for (int32 I = 0; I < Cand.Num(); ++I)
+		{
+			USpotLightComponent* HL = Cand[I].Value->HeadLight;
+			const bool bOn = I < MAX_HEADLIGHTS;
+			if (bOn) HL->SetIntensity(Darkness * 40.f);
+			if (HL->IsVisible() != bOn) HL->SetVisibility(bOn);
 		}
 	}
 	// 降水粒子
@@ -2209,6 +2264,7 @@ ARSEntity* ARSGame::FireBlocker(const FVector2D& From, const FVector2D& To, cons
 // ───────────────────────── 戰損：車輛殘骸 ─────────────────────────
 void ARSGame::MakeWreck(ARSUnit* U)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_MakeWreck");
 	if (!U) return;
 	// 殘骸上限：太多時移除最舊的
 	while (Wrecks.Num() >= 40)
@@ -2221,8 +2277,12 @@ void ARSGame::MakeWreck(ARSUnit* U)
 	for (UStaticMeshComponent* C : Comps)
 	{
 		if (!C || !C->IsVisible()) continue;
-		const float V = RS::Rand(0.035f, 0.075f);
-		RSV::SetColor(C, FLinearColor(V * 1.1f, V, V * 0.9f));
+		// 合併後一個元件有多個材質槽（原本的各個零件顏色），每槽各自燒成深淺不一的焦黑
+		for (int32 Slot = 0, NS = FMath::Max(1, C->GetNumMaterials()); Slot < NS; ++Slot)
+		{
+			const float V = RS::Rand(0.035f, 0.075f);
+			C->SetMaterial(Slot, RSV::Mat(FLinearColor(V * 1.1f, V, V * 0.9f)));
+		}
 	}
 	if (U->Body) U->Body->AddLocalRotation(FRotator(RS::Rand(-7.f, 7.f), RS::Rand(-12.f, 12.f), RS::Rand(-9.f, 9.f)));
 	// 一半機率砲塔被炸飛、歪倒在一旁
@@ -2241,6 +2301,7 @@ void ARSGame::MakeWreck(ARSUnit* U)
 
 void ARSGame::UpdateWrecks(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_UpdateWrecks");
 	for (int32 I = Wrecks.Num() - 1; I >= 0; --I)
 	{
 		FRSWreck& Wk = Wrecks[I];

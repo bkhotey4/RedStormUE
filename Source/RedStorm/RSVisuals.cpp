@@ -1,4 +1,5 @@
 ﻿#include "RSVisuals.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSEntity.h"
 #include "RSUnit.h"
@@ -6,6 +7,12 @@
 #include "RSPlayer.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Misc/CommandLine.h"
+#include "MeshDescription.h"
+#include "StaticMeshAttributes.h"
+#include "Hash/CityHash.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -101,7 +108,9 @@ namespace RSV
 
 	void SetColor(UStaticMeshComponent* C, const FLinearColor& Col, bool bGlow)
 	{
-		if (C) C->SetMaterial(0, Mat(Col, bGlow));
+		if (!C) return;
+		UMaterialInterface* M = Mat(Col, bGlow);
+		for (int32 I = 0, N = FMath::Max(1, C->GetNumMaterials()); I < N; ++I) C->SetMaterial(I, M);
 	}
 
 	// ───────────────────────── 建構小工具 ─────────────────────────
@@ -523,6 +532,22 @@ namespace RSV
 		}
 		E->VisualTop = 58.f;
 		E->PickRadius = FMath::Max(L, Wd) * 0.55f;
+		// 夜間車燈：車頭一盞往前下方照的聚光燈，平時關閉（不投影，只照地面）
+		USpotLightComponent* HL = NewObject<USpotLightComponent>(E);
+		HL->SetupAttachment(E->Body.Get());
+		HL->SetRelativeLocation(FVector(L * 0.5f + 4.f, 0.f, 22.f));
+		HL->SetRelativeRotation(FRotator(-28.f, 0.f, 0.f));
+		HL->SetIntensityUnits(ELightUnits::Candelas);
+		HL->SetIntensity(0.f);
+		HL->SetAttenuationRadius(520.f);
+		HL->SetInnerConeAngle(14.f);
+		HL->SetOuterConeAngle(30.f);
+		HL->SetLightColor(FLinearColor(1.f, 0.9f, 0.72f));
+		HL->SetCastShadows(false);
+		HL->SetVisibility(false);
+		HL->RegisterComponent();
+		E->AddInstanceComponent(HL);
+		E->HeadLight = HL;
 	}
 
 	// ───────────────────────── 艦艇 ─────────────────────────
@@ -1178,14 +1203,325 @@ namespace RSV
 		}
 	}
 
+	// ───────────────────────── 合併零件 ─────────────────────────
+	// 一台坦克由 70 多個幾何體組成，每個都是獨立元件：移動時每格都要更新 70 多個變換並逐一送給繪製執行緒。
+	// 效能追蹤顯示這是 CPU 的最大開銷（GPU 只用 2ms）。
+	//   單位：把「同一個父節點」的零件烘成一個靜態網格（每種顏色一個材質區段），同樣的組合全場共用一份。
+	//         砲塔、旋轉天線、步兵雙腿各有自己的父節點，所以動畫照常；隊伍色零件保持獨立以便換色。
+	//   建築：不會動，改用 Instanced Static Mesh 合併（保留距離場，照樣參與 Lumen 全域光照）。
+	struct FPrimTri { FVector3f P[3]; FVector3f N[3]; };
+
+	static void Quad(TArray<FPrimTri>& T, const FVector3f& A, const FVector3f& B, const FVector3f& C, const FVector3f& D, const FVector3f& N)
+	{
+		T.Add(FPrimTri{ { A, B, C }, { N, N, N } });
+		T.Add(FPrimTri{ { A, C, D }, { N, N, N } });
+	}
+
+	// 與引擎內建幾何體同尺寸（100uu）的單位形狀；回傳 false 表示不是認得的形狀
+	static bool GenPrim(const UStaticMesh* M, TArray<FPrimTri>& T)
+	{
+		const float R = 50.f;
+		if (M == Cube())
+		{
+			for (int32 Ax = 0; Ax < 3; ++Ax)
+			{
+				for (int32 Sg = -1; Sg <= 1; Sg += 2)
+				{
+					FVector3f N(0, 0, 0), U(0, 0, 0), V(0, 0, 0);
+					N[Ax] = float(Sg);
+					U[(Ax + 1) % 3] = 1.f;
+					V[(Ax + 2) % 3] = 1.f;
+					const FVector3f C = N * R;
+					Quad(T, C - U * R - V * R, C + U * R - V * R, C + U * R + V * R, C - U * R + V * R, N);
+				}
+			}
+			return true;
+		}
+		if (M == Plane())
+		{
+			Quad(T, FVector3f(-R, -R, 0), FVector3f(R, -R, 0), FVector3f(R, R, 0), FVector3f(-R, R, 0), FVector3f(0, 0, 1));
+			return true;
+		}
+		const int32 Seg = 20;
+		auto Ring = [R](int32 I, int32 N, float Rad, float Z) { const float A = 2.f * PI * float(I) / float(N); return FVector3f(FMath::Cos(A) * Rad, FMath::Sin(A) * Rad, Z); };
+		if (M == Cylinder() || M == Cone())
+		{
+			const bool bCone = M == Cone();
+			for (int32 I = 0; I < Seg; ++I)
+			{
+				const FVector3f B0 = Ring(I, Seg, R, -R), B1 = Ring(I + 1, Seg, R, -R);
+				const float NZ = bCone ? 0.5f : 0.f;
+				const FVector3f N0 = FVector3f(B0.X / R, B0.Y / R, NZ).GetSafeNormal(), N1 = FVector3f(B1.X / R, B1.Y / R, NZ).GetSafeNormal();
+				if (bCone)
+				{
+					T.Add(FPrimTri{ { B0, B1, FVector3f(0, 0, R) }, { N0, N1, (N0 + N1).GetSafeNormal() } });
+				}
+				else
+				{
+					const FVector3f T0(B0.X, B0.Y, R), T1(B1.X, B1.Y, R);
+					T.Add(FPrimTri{ { B0, B1, T1 }, { N0, N1, N1 } });
+					T.Add(FPrimTri{ { B0, T1, T0 }, { N0, N1, N0 } });
+					const FVector3f Up(0, 0, 1);
+					T.Add(FPrimTri{ { FVector3f(0, 0, R), T0, T1 }, { Up, Up, Up } });
+				}
+				const FVector3f Dn(0, 0, -1);
+				T.Add(FPrimTri{ { FVector3f(0, 0, -R), B0, B1 }, { Dn, Dn, Dn } });
+			}
+			return true;
+		}
+		if (M == Sphere())
+		{
+			const int32 Lat = 10;
+			auto Pt = [R](int32 I, int32 J, int32 NI, int32 NJ)
+			{
+				const float A = 2.f * PI * float(I) / float(NI), Ph = PI * float(J) / float(NJ);
+				return FVector3f(FMath::Cos(A) * FMath::Sin(Ph), FMath::Sin(A) * FMath::Sin(Ph), FMath::Cos(Ph)) * R;
+			};
+			for (int32 J = 0; J < Lat; ++J)
+			{
+				for (int32 I = 0; I < Seg; ++I)
+				{
+					const FVector3f A = Pt(I, J, Seg, Lat), B = Pt(I + 1, J, Seg, Lat), C = Pt(I + 1, J + 1, Seg, Lat), D = Pt(I, J + 1, Seg, Lat);
+					if (J > 0) T.Add(FPrimTri{ { A, B, C }, { A / R, B / R, C / R } });
+					if (J < Lat - 1) T.Add(FPrimTri{ { A, C, D }, { A / R, C / R, D / R } });
+				}
+			}
+			return true;
+		}
+		return false;
+	}
+
+	static const TArray<FPrimTri>* PrimTris(const UStaticMesh* M)
+	{
+		static TMap<const UStaticMesh*, TArray<FPrimTri>> Cache;
+		if (const TArray<FPrimTri>* F = Cache.Find(M)) return F->Num() > 0 ? F : nullptr;
+		TArray<FPrimTri> T;
+		GenPrim(M, T);
+		const TArray<FPrimTri>& Ref = Cache.Add(M, MoveTemp(T));
+		return Ref.Num() > 0 ? &Ref : nullptr;
+	}
+
+	// 把一組零件烘成一個靜態網格（座標相對於共同的父節點）。同樣內容的組合只建一次
+	static UStaticMesh* BakeGroup(const TArray<UStaticMeshComponent*>& Group)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_BakeGroup");
+		TArray<uint8> KeyBytes;
+		for (const UStaticMeshComponent* C : Group)
+		{
+			const FTransform X = C->GetRelativeTransform();
+			const void* Ptrs[2] = { C->GetStaticMesh(), C->GetMaterial(0) };
+			const FVector3f L(X.GetLocation()), Sc(X.GetScale3D());
+			const FQuat4f Q(X.GetRotation());
+			KeyBytes.Append((const uint8*)Ptrs, sizeof(Ptrs));
+			KeyBytes.Append((const uint8*)&L, sizeof(L));
+			KeyBytes.Append((const uint8*)&Sc, sizeof(Sc));
+			KeyBytes.Append((const uint8*)&Q, sizeof(Q));
+		}
+		const uint64 Key = CityHash64((const char*)KeyBytes.GetData(), KeyBytes.Num());
+		static TMap<uint64, UStaticMesh*> Cache;
+		if (UStaticMesh** F = Cache.Find(Key)) return *F;
+
+		FMeshDescription MD;
+		FStaticMeshAttributes Attr(MD);
+		Attr.Register();
+		TVertexAttributesRef<FVector3f> Pos = Attr.GetVertexPositions();
+		TVertexInstanceAttributesRef<FVector3f> Nrm = Attr.GetVertexInstanceNormals();
+		TVertexInstanceAttributesRef<FVector3f> Tan = Attr.GetVertexInstanceTangents();
+		TVertexInstanceAttributesRef<float> Sign = Attr.GetVertexInstanceBinormalSigns();
+		TVertexInstanceAttributesRef<FVector2f> UV = Attr.GetVertexInstanceUVs();
+		TPolygonGroupAttributesRef<FName> Slot = Attr.GetPolygonGroupMaterialSlotNames();
+		TArray<UMaterialInterface*> Mats;
+		TArray<FPolygonGroupID> PGs;
+		int32 NumTris = 0;
+		for (const UStaticMeshComponent* C : Group)
+		{
+			const TArray<FPrimTri>* Tris = PrimTris(C->GetStaticMesh());
+			if (!Tris) continue;
+			UMaterialInterface* Mt = C->GetMaterial(0);
+			int32 MI = Mats.IndexOfByKey(Mt);
+			if (MI == INDEX_NONE)
+			{
+				MI = Mats.Add(Mt);
+				const FPolygonGroupID PG = MD.CreatePolygonGroup();
+				Slot[PG] = FName(*FString::Printf(TEXT("M%d"), MI));
+				PGs.Add(PG);
+			}
+			const FTransform X = C->GetRelativeTransform();
+			const FVector Sc = X.GetScale3D();
+			const FVector InvSc(Sc.X != 0. ? 1. / Sc.X : 0., Sc.Y != 0. ? 1. / Sc.Y : 0., Sc.Z != 0. ? 1. / Sc.Z : 0.);
+			for (const FPrimTri& Tr : *Tris)
+			{
+				FVector3f P[3], N[3];
+				for (int32 K = 0; K < 3; ++K)
+				{
+					P[K] = FVector3f(X.TransformPosition(FVector(Tr.P[K])));
+					N[K] = FVector3f(X.GetRotation().RotateVector(FVector(Tr.N[K]) * InvSc).GetSafeNormal());
+				}
+				// 引擎的正面繞序：(C-A)×(B-A) 與法線同向。產生器與鏡像縮放都可能弄反，這裡統一校正
+				const FVector3f Face = FVector3f::CrossProduct(P[2] - P[0], P[1] - P[0]);
+				if (Face.SizeSquared() < 1e-12f) continue;
+				if (FVector3f::DotProduct(Face, N[0] + N[1] + N[2]) < 0.f)
+				{
+					Swap(P[1], P[2]);
+					Swap(N[1], N[2]);
+				}
+				TArray<FVertexInstanceID, TInlineAllocator<3>> VI;
+				for (int32 K = 0; K < 3; ++K)
+				{
+					const FVertexID V = MD.CreateVertex();
+					Pos[V] = P[K];
+					const FVertexInstanceID I = MD.CreateVertexInstance(V);
+					Nrm[I] = N[K];
+					FVector3f Tg = FVector3f::CrossProduct(N[K], FMath::Abs(N[K].Z) < 0.9f ? FVector3f(0, 0, 1) : FVector3f(1, 0, 0)).GetSafeNormal();
+					Tan[I] = Tg;
+					Sign[I] = 1.f;
+					UV.Set(I, 0, FVector2f(0.f, 0.f));
+					VI.Add(I);
+				}
+				MD.CreateTriangle(PGs[MI], VI);
+				++NumTris;
+			}
+		}
+		UStaticMesh* SM = nullptr;
+		if (NumTris > 0)
+		{
+			SM = NewObject<UStaticMesh>(GetTransientPackage(), NAME_None, RF_Transient);
+			for (int32 I = 0; I < Mats.Num(); ++I)
+			{
+				const FName Nm(*FString::Printf(TEXT("M%d"), I));
+				SM->GetStaticMaterials().Add(FStaticMaterial(Mats[I], Nm, Nm));
+			}
+			UStaticMesh::FBuildMeshDescriptionsParams Params;
+			Params.bFastBuild = true;
+			Params.bBuildSimpleCollision = false;
+			Params.bCommitMeshDescription = false;
+			Params.bMarkPackageDirty = false;
+			TArray<const FMeshDescription*> Descs;
+			Descs.Add(&MD);
+			if (SM->BuildFromMeshDescriptions(Descs, Params)) SM->AddToRoot();
+			else SM = nullptr;
+		}
+		Cache.Add(Key, SM);
+		return SM;
+	}
+
+	static void MergeParts(ARSEntity* E)
+	{
+		if (!E || !E->Body) return;
+		TArray<UStaticMeshComponent*> Parts;
+		E->GetComponents<UStaticMeshComponent>(Parts);
+		struct FKey
+		{
+			USceneComponent* Parent; UStaticMesh* Mesh; UMaterialInterface* Mat; bool bShadow; bool bDF; float Cull;
+			bool operator==(const FKey& O) const { return Parent == O.Parent && Mesh == O.Mesh && Mat == O.Mat && bShadow == O.bShadow && bDF == O.bDF && Cull == O.Cull; }
+		};
+		const bool bBake = !E->bIsBuilding;
+		TArray<TPair<FKey, TArray<UStaticMeshComponent*>>> Groups;
+		for (UStaticMeshComponent* C : Parts)
+		{
+			if (!C || C->GetClass() != UStaticMeshComponent::StaticClass()) continue;
+			// 建築的隊伍色零件之後還會換色（被佔領），不能併；單位的隊伍色生成後就不變，可以一起烘
+			if ((!bBake && E->TeamParts.Contains(C)) || C->GetNumChildrenComponents() > 0 || !C->GetAttachParent() || !C->IsVisible()) continue;
+			FKey K{ C->GetAttachParent(), C->GetStaticMesh(), C->GetMaterial(0), (bool)C->CastShadow, (bool)C->bAffectDistanceFieldLighting, C->CachedMaxDrawDistance };
+			if (bBake)
+			{
+				// 烘焙：網格與材質都收進同一個網格裡，只依父節點分組。
+				// 追蹤顯示成本跟「會動的元件數」成正比，所以不再為了小零件不投影、遠處剔除而多拆元件。
+				if (!PrimTris(K.Mesh)) continue;
+				K.Mesh = nullptr;
+				K.Mat = nullptr;
+				K.bDF = false;
+				K.bShadow = true;
+				K.Cull = 0.f;
+			}
+			else
+			{
+				// 建築：會轉動的雷達 / 天線底下的零件每格都在動，Instanced Mesh 更新比較貴，維持原樣
+				bool bUnderSpinner = false;
+				for (const USceneComponent* X = K.Parent; X; X = X->GetAttachParent()) if (X == E->Spinner.Get()) { bUnderSpinner = true; break; }
+				if (bUnderSpinner) continue;
+			}
+			TPair<FKey, TArray<UStaticMeshComponent*>>* G = Groups.FindByPredicate([&K](const TPair<FKey, TArray<UStaticMeshComponent*>>& X) { return X.Key == K; });
+			if (!G) G = &Groups.Emplace_GetRef(K, TArray<UStaticMeshComponent*>());
+			G->Value.Add(C);
+		}
+		const int32 Before = Parts.Num();
+		int32 Removed = 0;
+		for (TPair<FKey, TArray<UStaticMeshComponent*>>& G : Groups)
+		{
+			if (G.Value.Num() < 2) continue;
+			const FKey& K = G.Key;
+			UStaticMeshComponent* First = G.Value[0];
+			UStaticMeshComponent* NewC = nullptr;
+			UInstancedStaticMeshComponent* ISM = nullptr;
+			if (bBake)
+			{
+				UStaticMesh* Baked = BakeGroup(G.Value);
+				if (!Baked) continue;
+				NewC = NewObject<UStaticMeshComponent>(E);
+				NewC->SetMobility(First->Mobility);
+				NewC->SetupAttachment(K.Parent);
+				NewC->SetStaticMesh(Baked);
+			}
+			else
+			{
+				ISM = NewObject<UInstancedStaticMeshComponent>(E);
+				NewC = ISM;
+				NewC->SetMobility(First->Mobility);
+				NewC->SetupAttachment(K.Parent);
+				NewC->SetStaticMesh(K.Mesh);
+				NewC->SetMaterial(0, K.Mat);
+			}
+			NewC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			NewC->SetGenerateOverlapEvents(false);
+			NewC->SetCanEverAffectNavigation(false);
+			NewC->bReceivesDecals = false;
+			bool bAnyShadow = !bBake && K.bShadow;
+			if (bBake) for (const UStaticMeshComponent* C : G.Value) bAnyShadow |= (bool)C->CastShadow;
+			NewC->SetCastShadow(bAnyShadow);
+			NewC->bAffectDistanceFieldLighting = K.bDF;
+			NewC->bUseAsOccluder = !bBake && First->bUseAsOccluder;
+			if (K.Cull > 0.f) NewC->SetCullDistance(K.Cull);
+			NewC->RegisterComponent();
+			E->AddInstanceComponent(NewC);
+			for (UStaticMeshComponent* C : G.Value)
+			{
+				if (ISM) ISM->AddInstance(C->GetRelativeTransform(), false);
+				C->DestroyComponent();
+				++Removed;
+			}
+			--Removed;
+		}
+		if (bBake)
+		{
+			// 已併掉的隊伍色零件從清單移除（清單與明暗表一一對應）
+			for (int32 I = E->TeamParts.Num() - 1; I >= 0; --I)
+			{
+				if (IsValid(E->TeamParts[I]) && !E->TeamParts[I]->IsBeingDestroyed()) continue;
+				E->TeamParts.RemoveAt(I);
+				if (E->TeamShade.IsValidIndex(I)) E->TeamShade.RemoveAt(I);
+			}
+		}
+		static TSet<FString> Logged;
+		if (!Logged.Contains(E->TypeId))
+		{
+			Logged.Add(E->TypeId);
+			UE_LOG(LogTemp, Log, TEXT("RSV merge %s: %d -> %d mesh components (%s)"), *E->TypeId, Before, Before - Removed, bBake ? TEXT("baked") : TEXT("instanced"));
+		}
+	}
+
 	static void BuildEntityInner(FB& B, ARSEntity* E);
 
 	void BuildEntity(ARSEntity* E)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_BuildEntity");
 		if (!E || !E->Def) return;
 		FB B;
 		BuildEntityInner(B, E);
 		OptimizeParts(E);
+		// 命令列 -RSNoMerge 可關閉合併（效能比較用）
+		static const bool bNoMerge = FParse::Param(FCommandLine::Get(), TEXT("RSNoMerge"));
+		if (!bNoMerge) MergeParts(E);
 	}
 
 	static void BuildEntityInner(FB& B, ARSEntity* E)

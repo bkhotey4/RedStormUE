@@ -76,6 +76,16 @@ public:
 	void GalleryTick(float Dt);
 	void BuildGallery();
 	void AutoTestTick(float Dt);
+	// 效能量測（命令列 -RSPerf，可加 -RSPerfMap=N -RSPerfSecs=S）：固定種子的 3 敵混戰、4 倍速自動駕駛，
+	// 每 15 秒與結束時在 log 記錄 PERF 影格時間，跑完自動結束。可搭配 -RenderOffScreen 在背景執行
+	bool bPerf = false;
+	float PerfT = 0.f, PerfEnd = 180.f, PerfNextLog = 0.f;
+	int32 PerfMap = 4;
+	TArray<float> PerfAll, PerfWin;
+	double PerfGT = 0.0, PerfRT = 0.0, PerfGPU = 0.0;   // 目前視窗內遊戲執行緒 / 繪製執行緒 / GPU 時間總和（ms）
+	int32 PerfMaxUnits = 0;
+	void PerfTick(float Dt);
+	void PerfLog(const TCHAR* Tag, TArray<float>& Ms);
 	void AutoShot(const FString& Name);
 	void AutoStats(const TCHAR* Tag);
 

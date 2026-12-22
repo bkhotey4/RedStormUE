@@ -125,8 +125,9 @@ void URSAudio::Tick(float Dt)
 		}
 	}
 	// 音樂循環
-	if (!MusicName.IsEmpty() && (!IsValid(MusicComp) || !MusicComp->IsPlaying()))
+	if (!MusicName.IsEmpty() && (!IsValid(MusicComp) || !MusicComp->IsPlaying()) && FPlatformTime::Seconds() >= NextMusicTry)
 	{
+		NextMusicTry = FPlatformTime::Seconds() + 1.0;
 		if (const FRSClip* C = Load(TEXT("music/") + MusicName))
 		{
 			MusicComp = PlayRaw(*C, FMath::Max(0.001f, FRSUserSettings::Get().MusicVol) * DbToLin(-6.f), 1.f);
