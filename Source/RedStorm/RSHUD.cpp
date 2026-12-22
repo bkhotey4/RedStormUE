@@ -168,6 +168,29 @@ void ARSHUD::Tex(UTexture* Tx, float X, float Y, float W, float H, const FLinear
 	Canvas->DrawItem(Tile);
 }
 
+void ARSHUD::TexUV(UTexture* Tx, float X, float Y, float W, float H, const FVector2D& UV0, const FVector2D& UV1, const FLinearColor& Tint)
+{
+	if (!Canvas || !Tx || !Tx->GetResource()) return;
+	FCanvasTileItem Tile(FVector2D(X * S, Y * S), Tx->GetResource(), FVector2D(W * S, H * S), UV0, UV1, Tint);
+	Tile.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Tile);
+}
+
+UTexture2D* ARSHUD::MakeTex(int32 W, int32 H, const TArray<FColor>& Px)
+{
+	if (W <= 0 || H <= 0 || Px.Num() != W * H) return nullptr;
+	UTexture2D* Tx = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8);
+	if (!Tx) return nullptr;
+	Tx->Filter = TF_Nearest;
+	Tx->SRGB = true;
+	FTexture2DMipMap& Mip = Tx->GetPlatformData()->Mips[0];
+	void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+	FMemory::Memcpy(Data, Px.GetData(), Px.Num() * sizeof(FColor));
+	Mip.BulkData.Unlock();
+	Tx->UpdateResource();
+	return Tx;
+}
+
 float ARSHUD::TextW(const FString& Txt, float Size, bool bBold)
 {
 	UFont* F = bBold ? FontBold.Get() : Font.Get();
@@ -271,6 +294,7 @@ void ARSHUD::Brackets(float X, float Y, float W, float H, const FLinearColor& C,
 // 戰術面板：深色玻璃底、細框、切角、四角括號
 void ARSHUD::Bevel(float X, float Y, float W, float H, const FLinearColor& Base, bool bInset)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_Bevel_RSHUD");
 	const float Cc = FMath::Min(7.f, FMath::Min(W, H) * 0.3f);
 	const FLinearColor Fill = bInset ? RS::Darken(Base, 0.3f) : Base;
 	Poly({ FVector2D(X + Cc, Y), FVector2D(X + W, Y), FVector2D(X + W, Y + H - Cc), FVector2D(X + W - Cc, Y + H), FVector2D(X, Y + H), FVector2D(X, Y + Cc) }, RS::WithA(Fill, 0.88f));

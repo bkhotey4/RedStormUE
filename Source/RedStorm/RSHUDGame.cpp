@@ -610,7 +610,9 @@ void ARSHUD::DrawMinimap(ARSGame* G, float X, float Y, float W, float H)
 		const FVector2D Dd = RS::FromAngle(SA - I * 0.05f) * 100.f;
 		Line(CC.X, CC.Y, CC.X + Dd.X, CC.Y + Dd.Y * 0.6f, RS::WithA(Accent, 0.22f - I * 0.018f), 2.f);
 	}
-	for (float SY = Y; SY < Y + H; SY += 3.f) Rect(X, SY, W, 1, FLinearColor(0, 0, 0, 0.12f));
+	// 掃描線：每 3 單位一條，用 1×3 的貼圖重複貼
+	if (!ScanTex) ScanTex = MakeTex(1, 3, { FColor(0, 0, 0, 31), FColor(0, 0, 0, 0), FColor(0, 0, 0, 0) });
+	TexUV(ScanTex, X, Y, W, H, FVector2D(0, 0), FVector2D(1, H / 3.f));
 	for (const FRSPing& Pg : G->Pings)
 	{
 		const FVector2D PP = WorldToMM(G, Pg.P);
@@ -681,18 +683,24 @@ static FVector2D RectRay(const FVector2D& C, float A, float X0, float Y0, float 
 
 void ARSHUD::DrawCameo(ARSGame* G, float X, float Y, const FString& Id)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawCameo_RSHUD");
 	URSPlayer* Human = G->Human;
 	const FRSDef& Def = FRSDefs::Get().GetDef(Id);
 	const bool bOk = Human->CanBuild(Id);
 	const FString Missing = Human->MissingReq(Id);
 	const FString Cat = URSPlayer::QueueCat(Def);
 	const bool bReady = Human->GetReady(Cat) == Id;
-	for (int32 I = 0; I < 8; ++I)
+	// 底色漸層：8 階，做成 1×8 的貼圖一次畫完
+	const int32 FI = Def.Faction == TEXT("soviet") ? 1 : 0;
+	if (!CameoBgTex[FI])
 	{
-		const FLinearColor C = Def.Faction == TEXT("soviet") ? FMath::Lerp(FLinearColor(0.3f, 0.2f, 0.18f), FLinearColor(0.08f, 0.06f, 0.06f), I / 8.f)
-			: FMath::Lerp(FLinearColor(0.2f, 0.25f, 0.3f), FLinearColor(0.06f, 0.07f, 0.09f), I / 8.f);
-		Rect(X, Y + CH * I / 8.f, CW, CH / 8.f + 1, C);
+		TArray<FColor> Px;
+		for (int32 I = 0; I < 8; ++I)
+			Px.Add((FI == 1 ? FMath::Lerp(FLinearColor(0.3f, 0.2f, 0.18f), FLinearColor(0.08f, 0.06f, 0.06f), I / 8.f)
+				: FMath::Lerp(FLinearColor(0.2f, 0.25f, 0.3f), FLinearColor(0.06f, 0.07f, 0.09f), I / 8.f)).ToFColor(true));
+		CameoBgTex[FI] = MakeTex(1, 8, Px);
 	}
+	Tex(CameoBgTex[FI], X, Y, CW, CH + 1);
 	if (UTexture2D* Cm = Cameo(Id))
 	{
 		const float DW = CW - 4, DH = DW * 200.f / 272.f;
@@ -826,17 +834,55 @@ void ARSHUD::PressPower(ARSGame* G, const FString& K)
 	}
 }
 
+// 側欄底圖（漸層、格線、左緣亮邊）共約 95 個矩形，內容固定，
+// 所以依目前像素大小烘成一張貼圖；視窗大小或主色改變時才重烘。
+void ARSHUD::DrawSidebarBg(float X0, float H)
+{
+	const int32 BX = FMath::RoundToInt(X0 * S);
+	const int32 Wp = FMath::RoundToInt((X0 + SW) * S) - BX, Hp = FMath::RoundToInt(H * S);
+	if (Wp <= 0 || Hp <= 0 || Wp > 4096 || Hp > 8192) return;
+	const uint32 Key = HashCombine(HashCombine(uint32(Wp), uint32(Hp)), HashCombine(GetTypeHash(S), Accent.ToFColor(true).DWColor()));
+	if (!SideBgTex || Key != SideBgKey)
+	{
+		SideBgKey = Key;
+		TArray<FVector3f> Buf;
+		Buf.Init(FVector3f::ZeroVector, Wp * Hp);
+		// 與 Rect() 相同的涵蓋範圍與混色（在輸出色彩空間內做半透明混合）
+		auto Fill = [&](float RX, float RY, float RW, float RH, const FLinearColor& C)
+		{
+			const int32 PX0 = FMath::Clamp(FMath::RoundToInt(RX * S) - BX, 0, Wp), PX1 = FMath::Clamp(FMath::RoundToInt((RX + RW) * S) - BX, 0, Wp);
+			const int32 PY0 = FMath::Clamp(FMath::RoundToInt(RY * S), 0, Hp), PY1 = FMath::Clamp(FMath::RoundToInt((RY + RH) * S), 0, Hp);
+			const FColor E = C.ToFColor(true);
+			const FVector3f Src(E.R, E.G, E.B);
+			const float A = FMath::Clamp(C.A, 0.f, 1.f);
+			for (int32 PY = PY0; PY < PY1; ++PY)
+				for (int32 PX = PX0; PX < PX1; ++PX)
+				{
+					FVector3f& D = Buf[PY * Wp + PX];
+					D += (Src - D) * A;
+				}
+		};
+		for (int32 I = 0; I < 16; ++I)
+			Fill(X0, H * I / 16.f, SW, H / 16.f + 1, FMath::Lerp(FLinearColor(0.06f, 0.08f, 0.1f), FLinearColor(0.025f, 0.03f, 0.04f), I / 16.f));
+		for (float GY = 0; GY < H; GY += 16.f) Fill(X0 + 4, GY, SW, 1, RS::WithA(Accent, 0.06f));
+		for (float GX = 4; GX < SW; GX += 16.f) Fill(X0 + GX, 0, 1, H, RS::WithA(Accent, 0.06f));
+		for (int32 K = 0; K < 6; ++K) Fill(X0 + K, 0, 1, H, RS::WithA(Accent, 0.5f - K * 0.08f));
+		TArray<FColor> Px;
+		Px.SetNumUninitialized(Wp * Hp);
+		for (int32 I = 0; I < Wp * Hp; ++I)
+			Px[I] = FColor(uint8(FMath::RoundToInt(Buf[I].X)), uint8(FMath::RoundToInt(Buf[I].Y)), uint8(FMath::RoundToInt(Buf[I].Z)), 255);
+		SideBgTex = MakeTex(Wp, Hp, Px);
+	}
+	Tex(SideBgTex, BX / S, 0, Wp / S, Hp / S);
+}
+
 void ARSHUD::DrawSidebar(ARSGame* G)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_DrawSidebar_RSHUD");
 	URSPlayer* Human = G->Human;
 	const float X0 = VS.X - SW;
 	const float H = VS.Y;
-	for (int32 I = 0; I < 16; ++I)
-		Rect(X0, H * I / 16.f, SW, H / 16.f + 1, FMath::Lerp(FLinearColor(0.06f, 0.08f, 0.1f), FLinearColor(0.025f, 0.03f, 0.04f), I / 16.f));
-	for (float GY = 0; GY < H; GY += 16.f) Rect(X0 + 4, GY, SW, 1, RS::WithA(Accent, 0.06f));
-	for (float GX = 4; GX < SW; GX += 16.f) Rect(X0 + GX, 0, 1, H, RS::WithA(Accent, 0.06f));
-	for (int32 K = 0; K < 6; ++K) Rect(X0 + K, 0, 1, H, RS::WithA(Accent, 0.5f - K * 0.08f));
+	DrawSidebarBg(X0, H);
 	const float PY = FMath::Fmod(T * 180.f, H + 200.f) - 100.f;
 	Rect(X0 + 1, PY, 2, 80, FLinearColor(1, 1, 1, 0.7f));
 	// 資金
