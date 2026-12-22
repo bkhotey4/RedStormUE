@@ -2173,7 +2173,7 @@ void ARSGame::UpdateEnvironment(float Dt, float VDt)
 			if (B->NightLight->IsVisible() != bOn) B->NightLight->SetVisibility(bOn);
 		}
 		// 車燈：入夜後只開鏡頭附近最近的幾台車（每盞都是即時光源，數量要設上限）
-		static constexpr int32 MAX_HEADLIGHTS = 24;
+		static constexpr int32 MAX_HEADLIGHTS = 12;   // 每盞會動的燈每格約 0.04 ms（繪製執行緒）
 		TArray<TPair<float, ARSUnit*>> Cand;
 		for (ARSUnit* U : Units)
 		{

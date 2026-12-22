@@ -1420,15 +1420,19 @@ namespace RSV
 		for (UStaticMeshComponent* C : Parts)
 		{
 			if (!C || C->GetClass() != UStaticMeshComponent::StaticClass()) continue;
-			if (E->TeamParts.Contains(C) || C->GetNumChildrenComponents() > 0 || !C->GetAttachParent() || !C->IsVisible()) continue;
+			// 建築的隊伍色零件之後還會換色（被佔領），不能併；單位的隊伍色生成後就不變，可以一起烘
+			if ((!bBake && E->TeamParts.Contains(C)) || C->GetNumChildrenComponents() > 0 || !C->GetAttachParent() || !C->IsVisible()) continue;
 			FKey K{ C->GetAttachParent(), C->GetStaticMesh(), C->GetMaterial(0), (bool)C->CastShadow, (bool)C->bAffectDistanceFieldLighting, C->CachedMaxDrawDistance };
 			if (bBake)
 			{
-				// 烘焙：網格與材質都收進同一個網格裡，只依父節點與陰影 / 剔除設定分組
+				// 烘焙：網格與材質都收進同一個網格裡，只依父節點分組。
+				// 追蹤顯示成本跟「會動的元件數」成正比，所以不再為了小零件不投影、遠處剔除而多拆元件。
 				if (!PrimTris(K.Mesh)) continue;
 				K.Mesh = nullptr;
 				K.Mat = nullptr;
 				K.bDF = false;
+				K.bShadow = true;
+				K.Cull = 0.f;
 			}
 			else
 			{
@@ -1472,7 +1476,9 @@ namespace RSV
 			NewC->SetGenerateOverlapEvents(false);
 			NewC->SetCanEverAffectNavigation(false);
 			NewC->bReceivesDecals = false;
-			NewC->SetCastShadow(K.bShadow);
+			bool bAnyShadow = !bBake && K.bShadow;
+			if (bBake) for (const UStaticMeshComponent* C : G.Value) bAnyShadow |= (bool)C->CastShadow;
+			NewC->SetCastShadow(bAnyShadow);
 			NewC->bAffectDistanceFieldLighting = K.bDF;
 			NewC->bUseAsOccluder = !bBake && First->bUseAsOccluder;
 			if (K.Cull > 0.f) NewC->SetCullDistance(K.Cull);
@@ -1485,6 +1491,16 @@ namespace RSV
 				++Removed;
 			}
 			--Removed;
+		}
+		if (bBake)
+		{
+			// 已併掉的隊伍色零件從清單移除（清單與明暗表一一對應）
+			for (int32 I = E->TeamParts.Num() - 1; I >= 0; --I)
+			{
+				if (IsValid(E->TeamParts[I]) && !E->TeamParts[I]->IsBeingDestroyed()) continue;
+				E->TeamParts.RemoveAt(I);
+				if (E->TeamShade.IsValidIndex(I)) E->TeamShade.RemoveAt(I);
+			}
 		}
 		static TSet<FString> Logged;
 		if (!Logged.Contains(E->TypeId))
