@@ -316,6 +316,7 @@ void ARSGame::SpawnStart(URSPlayer* P)
 // ───────────────────────── 生成 / 建築 ─────────────────────────
 ARSUnit* ARSGame::SpawnUnit(URSPlayer* P, const FString& Id, const FVector2D& At)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_SpawnUnit");
 	if (!FRSDefs::Get().Units.Contains(Id) || !P) return nullptr;
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -359,9 +360,11 @@ bool ARSGame::CanPlace(const FString& Id, FIntPoint TL, URSPlayer* P, const ARSU
 			if (!CellBuildable(Id, X, Y)) return false;
 	for (ARSUnit* U : Units)
 	{
-		if (!U || U == Ignore || U->bDead || U->UKind == TEXT("air")) continue;
+		// 先做便宜的位置比較，落在範圍內才比字串（AI 找海軍建築位置時這裡會被呼叫上千次）
+		if (!U || U == Ignore || U->bDead) continue;
 		if (U->Pos.X > TL.X - 0.1f && U->Pos.X < TL.X + Sz.X + 0.1f && U->Pos.Y > TL.Y - 0.1f && U->Pos.Y < TL.Y + Sz.Y + 0.1f)
 		{
+			if (U->UKind == TEXT("air")) continue;
 			if (U->Player != P || (U->UKind == TEXT("veh") && U->bMoving)) return false;
 		}
 	}
@@ -384,6 +387,7 @@ bool ARSGame::NearOwn(FIntPoint TL, FIntPoint Sz, URSPlayer* P, int32 Extra) con
 
 ARSBuilding* ARSGame::PlaceBuilding(URSPlayer* P, const FString& Id, FIntPoint TL, bool bInstant)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_PlaceBuilding");
 	if (!FRSDefs::Get().Buildings.Contains(Id) || !P) return nullptr;
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -2260,6 +2264,7 @@ ARSEntity* ARSGame::FireBlocker(const FVector2D& From, const FVector2D& To, cons
 // ───────────────────────── 戰損：車輛殘骸 ─────────────────────────
 void ARSGame::MakeWreck(ARSUnit* U)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_MakeWreck");
 	if (!U) return;
 	// 殘骸上限：太多時移除最舊的
 	while (Wrecks.Num() >= 40)

@@ -1,4 +1,5 @@
 ﻿#include "RSVisuals.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RSCommon.h"
 #include "RSEntity.h"
 #include "RSUnit.h"
@@ -1303,6 +1304,7 @@ namespace RSV
 	// 把一組零件烘成一個靜態網格（座標相對於共同的父節點）。同樣內容的組合只建一次
 	static UStaticMesh* BakeGroup(const TArray<UStaticMeshComponent*>& Group)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_BakeGroup");
 		TArray<uint8> KeyBytes;
 		for (const UStaticMeshComponent* C : Group)
 		{
@@ -1496,6 +1498,7 @@ namespace RSV
 
 	void BuildEntity(ARSEntity* E)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("RS_BuildEntity");
 		if (!E || !E->Def) return;
 		FB B;
 		BuildEntityInner(B, E);

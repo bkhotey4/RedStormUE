@@ -328,6 +328,10 @@ void ARSGameMode::PerfTick(float Dt)
 	const float FrameMs = FApp::GetDeltaTime() * 1000.f;
 	PerfAll.Add(FrameMs);
 	PerfWin.Add(FrameMs);
+	// 卡頓格：記下當下是遊戲執行緒還是繪製執行緒慢，方便對照追蹤
+	if (FrameMs > 30.f)
+		UE_LOG(LogRS, Display, TEXT("PERF hitch t=%.1f ms=%.1f game_ms=%.1f render_ms=%.1f units=%d bldg=%d"), PerfT, FrameMs,
+			FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), Game->Units.Num(), Game->Buildings.Num());
 	PerfGT += FPlatformTime::ToMilliseconds(GGameThreadTime);
 	PerfRT += FPlatformTime::ToMilliseconds(GRenderThreadTime);
 	PerfGPU += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0));
